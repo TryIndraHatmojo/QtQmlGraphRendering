@@ -11,6 +11,7 @@ ApplicationWindow {
 
     property string errorMessage: ""
     property var graphNodes: []
+    property real zoomLevel: 1.0
 
     SplitView {
         anchors.fill: parent
@@ -156,6 +157,83 @@ ApplicationWindow {
                     Layout.fillWidth: true
                 }
 
+                // Zoom Control Section
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
+
+                    Label {
+                        text: "Zoom:"
+                        font.pixelSize: 12
+                        color: "#666"
+                    }
+
+                    Slider {
+                        id: zoomSlider
+                        Layout.fillWidth: true
+                        from: 0.1
+                        to: 5.0
+                        stepSize: 0.1
+                        value: 1.0
+                        
+                        background: Rectangle {
+                            x: zoomSlider.leftPadding
+                            y: zoomSlider.topPadding + zoomSlider.availableHeight / 2 - height / 2
+                            implicitWidth: 200
+                            implicitHeight: 4
+                            width: zoomSlider.availableWidth
+                            height: implicitHeight
+                            radius: 2
+                            color: "#e0e0e0"
+
+                            Rectangle {
+                                width: zoomSlider.visualPosition * parent.width
+                                height: parent.height
+                                color: "#2196f3"
+                                radius: 2
+                            }
+                        }
+
+                        handle: Rectangle {
+                            x: zoomSlider.leftPadding + zoomSlider.visualPosition * (zoomSlider.availableWidth - width)
+                            y: zoomSlider.topPadding + zoomSlider.availableHeight / 2 - height / 2
+                            implicitWidth: 20
+                            implicitHeight: 20
+                            radius: 10
+                            color: zoomSlider.pressed ? "#1976d2" : "#2196f3"
+                            border.color: "#1565c0"
+                            border.width: 1
+                        }
+
+                        onValueChanged: {
+                            window.zoomLevel = value
+                            graphCanvas.requestPaint()
+                        }
+                    }
+
+                    Label {
+                        text: (zoomSlider.value * 100).toFixed(0) + "%"
+                        font.pixelSize: 12
+                        color: "#333"
+                        Layout.preferredWidth: 40
+                    }
+
+                    Button {
+                        text: "Reset"
+                        Layout.preferredWidth: 60
+                        onClicked: {
+                            zoomSlider.value = 1.0
+                        }
+
+                        background: Rectangle {
+                            color: parent.pressed ? "#e0e0e0" : parent.hovered ? "#f0f0f0" : "#ffffff"
+                            border.color: "#ccc"
+                            border.width: 1
+                            radius: 4
+                        }
+                    }
+                }
+
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -195,7 +273,7 @@ ApplicationWindow {
                             var scaleY = (height - padding * 2) / rangeY
                             
                             // Use same scale for both axes to maintain aspect ratio
-                            var scale = Math.min(scaleX, scaleY)
+                            var scale = Math.min(scaleX, scaleY) * window.zoomLevel
                             
                             // Center the graph
                             var offsetX = (width - rangeX * scale) / 2
@@ -210,9 +288,9 @@ ApplicationWindow {
                                 return height - (offsetY + (y - minY) * scale)
                             }
                             
-                            // Calculate tick spacing
-                            var tickCountX = 10
-                            var tickCountY = 8
+                            // Calculate tick spacing (adjust for zoom)
+                            var tickCountX = Math.max(5, Math.min(15, 10 / window.zoomLevel))
+                            var tickCountY = Math.max(4, Math.min(12, 8 / window.zoomLevel))
                             var tickSpacingX = rangeX / tickCountX
                             var tickSpacingY = rangeY / tickCountY
                             
@@ -225,10 +303,12 @@ ApplicationWindow {
                                 var x = minX + i * tickSpacingX
                                 var screenX = transformX(x)
                                 
-                                ctx.beginPath()
-                                ctx.moveTo(screenX, offsetY)
-                                ctx.lineTo(screenX, height - offsetY)
-                                ctx.stroke()
+                                if (screenX >= 0 && screenX <= width) {
+                                    ctx.beginPath()
+                                    ctx.moveTo(screenX, Math.max(0, offsetY))
+                                    ctx.lineTo(screenX, Math.min(height, height - offsetY))
+                                    ctx.stroke()
+                                }
                             }
                             
                             // Horizontal gridlines
@@ -236,51 +316,70 @@ ApplicationWindow {
                                 var y = minY + i * tickSpacingY
                                 var screenY = transformY(y)
                                 
-                                ctx.beginPath()
-                                ctx.moveTo(offsetX, screenY)
-                                ctx.lineTo(width - offsetX, screenY)
-                                ctx.stroke()
+                                if (screenY >= 0 && screenY <= height) {
+                                    ctx.beginPath()
+                                    ctx.moveTo(Math.max(0, offsetX), screenY)
+                                    ctx.lineTo(Math.min(width, width - offsetX), screenY)
+                                    ctx.stroke()
+                                }
                             }
                             
                             // Draw X and Y axis lines
                             ctx.strokeStyle = "#333333"
                             ctx.lineWidth = 2
                             
-                            // X-axis
-                            ctx.beginPath()
-                            ctx.moveTo(offsetX, height - offsetY)
-                            ctx.lineTo(width - offsetX, height - offsetY)
-                            ctx.stroke()
-                            
-                            // Y-axis
-                            ctx.beginPath()
-                            ctx.moveTo(offsetX, offsetY)
-                            ctx.lineTo(offsetX, height - offsetY)
-                            ctx.stroke()
-                            
-                            // Draw tick labels on X-axis
-                            ctx.fillStyle = "#666666"
-                            ctx.font = "10px Arial"
-                            ctx.textAlign = "center"
-                            
-                            for (var i = 0; i <= tickCountX; i++) {
-                                var value = minX + i * tickSpacingX
-                                var screenX = transformX(value)
-                                ctx.fillText(value.toFixed(1), screenX, height - offsetY + 20)
+                            // X-axis (only if visible)
+                            var axisY = height - offsetY
+                            if (axisY >= 0 && axisY <= height) {
+                                ctx.beginPath()
+                                ctx.moveTo(Math.max(0, offsetX), axisY)
+                                ctx.lineTo(Math.min(width, width - offsetX), axisY)
+                                ctx.stroke()
                             }
                             
-                            // Draw tick labels on Y-axis
-                            ctx.textAlign = "right"
-                            for (var i = 0; i <= tickCountY; i++) {
-                                var value = minY + i * tickSpacingY
-                                var screenY = transformY(value)
-                                ctx.fillText(value.toFixed(1), offsetX - 10, screenY + 4)
+                            // Y-axis (only if visible)
+                            var axisX = offsetX
+                            if (axisX >= 0 && axisX <= width) {
+                                ctx.beginPath()
+                                ctx.moveTo(axisX, Math.max(0, offsetY))
+                                ctx.lineTo(axisX, Math.min(height, height - offsetY))
+                                ctx.stroke()
+                            }
+                            
+                            // Draw tick labels (only if readable at current zoom)
+                            if (window.zoomLevel >= 0.3) {
+                                ctx.fillStyle = "#666666"
+                                ctx.font = Math.max(8, Math.min(12, 10 * window.zoomLevel)) + "px Arial"
+                                ctx.textAlign = "center"
+                                
+                                // X-axis labels
+                                for (var i = 0; i <= tickCountX; i++) {
+                                    var value = minX + i * tickSpacingX
+                                    var screenX = transformX(value)
+                                    var labelY = height - offsetY + 20
+                                    
+                                    if (screenX >= 0 && screenX <= width && labelY >= 0 && labelY <= height) {
+                                        ctx.fillText(value.toFixed(1), screenX, labelY)
+                                    }
+                                }
+                                
+                                // Y-axis labels
+                                ctx.textAlign = "right"
+                                for (var i = 0; i <= tickCountY; i++) {
+                                    var value = minY + i * tickSpacingY
+                                    var screenY = transformY(value)
+                                    var labelX = offsetX - 10
+                                    
+                                    if (screenY >= 0 && screenY <= height && labelX >= 0) {
+                                        ctx.fillText(value.toFixed(1), labelX, screenY + 4)
+                                    }
+                                }
                             }
                             
                             // Draw connecting lines between nodes (from first to last)
                             if (nodes.length > 1) {
                                 ctx.strokeStyle = "#2196f3"
-                                ctx.lineWidth = 3
+                                ctx.lineWidth = Math.max(1, 3 * window.zoomLevel)
                                 ctx.beginPath()
                                 
                                 var firstPoint = true
@@ -305,25 +404,35 @@ ApplicationWindow {
                                 var x = transformX(node.x)
                                 var y = transformY(node.y)
                                 
-                                // Node circle
-                                ctx.beginPath()
-                                ctx.arc(x, y, 8, 0, 2 * Math.PI)
-                                ctx.fillStyle = "#ff5722"
-                                ctx.fill()
-                                ctx.strokeStyle = "#d84315"
-                                ctx.lineWidth = 2
-                                ctx.stroke()
-                                
-                                // Node index
-                                ctx.fillStyle = "white"
-                                ctx.font = "bold 10px Arial"
-                                ctx.textAlign = "center"
-                                ctx.fillText(i.toString(), x, y + 3)
-                                
-                                // Node coordinates label
-                                ctx.fillStyle = "#333"
-                                ctx.font = "bold 9px Arial"
-                                ctx.fillText("(" + node.x + ", " + node.y + ")", x, y - 15)
+                                // Only draw if node is visible in canvas
+                                if (x >= -20 && x <= width + 20 && y >= -20 && y <= height + 20) {
+                                    var nodeRadius = Math.max(4, 8 * window.zoomLevel)
+                                    
+                                    // Node circle
+                                    ctx.beginPath()
+                                    ctx.arc(x, y, nodeRadius, 0, 2 * Math.PI)
+                                    ctx.fillStyle = "#ff5722"
+                                    ctx.fill()
+                                    ctx.strokeStyle = "#d84315"
+                                    ctx.lineWidth = Math.max(1, 2 * window.zoomLevel)
+                                    ctx.stroke()
+                                    
+                                    // Only draw text if zoom is sufficient
+                                    if (window.zoomLevel >= 0.5) {
+                                        // Node index
+                                        ctx.fillStyle = "white"
+                                        ctx.font = "bold " + Math.max(8, 10 * window.zoomLevel) + "px Arial"
+                                        ctx.textAlign = "center"
+                                        ctx.fillText(i.toString(), x, y + 3 * window.zoomLevel)
+                                        
+                                        // Node coordinates label (only if zoom is high enough)
+                                        if (window.zoomLevel >= 0.8) {
+                                            ctx.fillStyle = "#333"
+                                            ctx.font = "bold " + Math.max(7, 9 * window.zoomLevel) + "px Arial"
+                                            ctx.fillText("(" + node.x + ", " + node.y + ")", x, y - 15 * window.zoomLevel)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
