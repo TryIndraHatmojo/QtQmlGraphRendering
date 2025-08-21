@@ -1,0 +1,326 @@
+#include "graphrenderer.h"
+#include <QtQuick/QSGGeometry>
+#include <QtGui/QColor>
+#include <QtCore/QDebug>
+#include <cmath>
+
+GraphRenderer::GraphRenderer(QQuickItem *parent)
+    : QQuickItem(parent)
+    , m_gridColor("#f0f0f0")
+    , m_axisColor("#333333")
+    , m_lineColor("#2196f3")
+    , m_nodeColor("#ff5722")
+    , m_geometryChanged(false)
+{
+    setFlag(ItemHasContents, true);
+}
+
+void GraphRenderer::setNodes(const QVariantList &nodes)
+{
+    if (m_nodes != nodes) {
+        m_nodes = nodes;
+        m_geometryChanged = true;
+        emit nodesChanged();
+        update();
+    }
+}
+
+void GraphRenderer::setGridColor(const QColor &color)
+{
+    if (m_gridColor != color) {
+        m_gridColor = color;
+        emit gridColorChanged();
+        update();
+    }
+}
+
+void GraphRenderer::setAxisColor(const QColor &color)
+{
+    if (m_axisColor != color) {
+        m_axisColor = color;
+        emit axisColorChanged();
+        update();
+    }
+}
+
+void GraphRenderer::setLineColor(const QColor &color)
+{
+    if (m_lineColor != color) {
+        m_lineColor = color;
+        emit lineColorChanged();
+        update();
+    }
+}
+
+void GraphRenderer::setNodeColor(const QColor &color)
+{
+    if (m_nodeColor != color) {
+        m_nodeColor = color;
+        emit nodeColorChanged();
+        update();
+    }
+}
+
+GraphRenderer::GraphData GraphRenderer::calculateGraphData() const
+{
+    GraphData data;
+    
+    // Convert QVariantList to QPointF list
+    for (const QVariant &nodeVar : m_nodes) {
+        QVariantMap nodeMap = nodeVar.toMap();
+        if (nodeMap.contains("x") && nodeMap.contains("y")) {
+            float x = nodeMap["x"].toFloat();
+            float y = nodeMap["y"].toFloat();
+            data.points.append(QPointF(x, y));
+        }
+    }
+    
+    if (data.points.isEmpty()) {
+        return data;
+    }
+    
+    // Calculate bounds
+    float minX = data.points[0].x();
+    float maxX = data.points[0].x();
+    float minY = data.points[0].y();
+    float maxY = data.points[0].y();
+    
+    for (const QPointF &point : data.points) {
+        minX = std::min(minX, (float)point.x());
+        maxX = std::max(maxX, (float)point.x());
+        minY = std::min(minY, (float)point.y());
+        maxY = std::max(maxY, (float)point.y());
+    }
+    
+    // Add padding
+    float padX = (maxX - minX) * 0.1f;
+    float padY = (maxY - minY) * 0.1f;
+    if (padX == 0) padX = 1.0f;
+    if (padY == 0) padY = 1.0f;
+    
+    data.bounds = QRectF(minX - padX, minY - padY, 
+                        (maxX - minX) + 2 * padX, 
+                        (maxY - minY) + 2 * padY);
+    
+    // Calculate scale and offset for rendering
+    float margin = 50.0f;
+    float availableWidth = width() - 2 * margin;
+    float availableHeight = height() - 2 * margin;
+    
+    data.scaleX = availableWidth / data.bounds.width();
+    data.scaleY = availableHeight / data.bounds.height();
+    
+    // Use uniform scale to maintain aspect ratio
+    float scale = std::min(data.scaleX, data.scaleY);
+    data.scaleX = data.scaleY = scale;
+    
+    // Center the graph
+    data.offsetX = margin + (availableWidth - data.bounds.width() * scale) / 2.0f;
+    data.offsetY = margin + (availableHeight - data.bounds.height() * scale) / 2.0f;
+    
+    // Calculate tick spacing
+    data.tickCountX = 10;
+    data.tickCountY = 8;
+    data.tickSpacingX = data.bounds.width() / data.tickCountX;
+    data.tickSpacingY = data.bounds.height() / data.tickCountY;
+    
+    return data;
+}
+
+QSGGeometryNode* GraphRenderer::createGridNode(const GraphData &data) const
+{
+    if (data.points.isEmpty()) return nullptr;
+    
+    // Calculate number of grid lines
+    int verticalLines = data.tickCountX + 1;
+    int horizontalLines = data.tickCountY + 1;
+    int totalLines = verticalLines + horizontalLines;
+    
+    QSGGeometry *geometry = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 
+                                           totalLines * 2);
+    geometry->setLineWidth(1);
+    geometry->setDrawingMode(QSGGeometry::DrawLines);
+    
+    QSGGeometry::Point2D *vertices = geometry->vertexDataAsPoint2D();
+    int vertexIndex = 0;
+    
+    // Vertical grid lines
+    for (int i = 0; i <= data.tickCountX; ++i) {
+        float x = data.bounds.left() + i * data.tickSpacingX;
+        float screenX = data.offsetX + (x - data.bounds.left()) * data.scaleX;
+        
+        vertices[vertexIndex++].set(screenX, data.offsetY);
+        vertices[vertexIndex++].set(screenX, data.offsetY + data.bounds.height() * data.scaleY);
+    }
+    
+    // Horizontal grid lines
+    for (int i = 0; i <= data.tickCountY; ++i) {
+        float y = data.bounds.bottom() - i * data.tickSpacingY;
+        float screenY = data.offsetY + data.bounds.height() * data.scaleY - 
+                       (y - data.bounds.bottom()) * data.scaleY;
+        
+        vertices[vertexIndex++].set(data.offsetX, screenY);
+        vertices[vertexIndex++].set(data.offsetX + data.bounds.width() * data.scaleX, screenY);
+    }
+    
+    QSGFlatColorMaterial *material = new QSGFlatColorMaterial;
+    material->setColor(m_gridColor);
+    
+    QSGGeometryNode *node = new QSGGeometryNode;
+    node->setGeometry(geometry);
+    node->setFlag(QSGNode::OwnsGeometry);
+    node->setMaterial(material);
+    node->setFlag(QSGNode::OwnsMaterial);
+    
+    return node;
+}
+
+QSGGeometryNode* GraphRenderer::createAxisNode(const GraphData &data) const
+{
+    if (data.points.isEmpty()) return nullptr;
+    
+    QSGGeometry *geometry = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 4);
+    geometry->setLineWidth(2);
+    geometry->setDrawingMode(QSGGeometry::DrawLines);
+    
+    QSGGeometry::Point2D *vertices = geometry->vertexDataAsPoint2D();
+    
+    // X-axis
+    vertices[0].set(data.offsetX, data.offsetY + data.bounds.height() * data.scaleY);
+    vertices[1].set(data.offsetX + data.bounds.width() * data.scaleX, 
+                   data.offsetY + data.bounds.height() * data.scaleY);
+    
+    // Y-axis
+    vertices[2].set(data.offsetX, data.offsetY);
+    vertices[3].set(data.offsetX, data.offsetY + data.bounds.height() * data.scaleY);
+    
+    QSGFlatColorMaterial *material = new QSGFlatColorMaterial;
+    material->setColor(m_axisColor);
+    
+    QSGGeometryNode *node = new QSGGeometryNode;
+    node->setGeometry(geometry);
+    node->setFlag(QSGNode::OwnsGeometry);
+    node->setMaterial(material);
+    node->setFlag(QSGNode::OwnsMaterial);
+    
+    return node;
+}
+
+QSGGeometryNode* GraphRenderer::createGraphLineNode(const GraphData &data) const
+{
+    if (data.points.size() < 2) return nullptr;
+    
+    QSGGeometry *geometry = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 
+                                           data.points.size());
+    geometry->setLineWidth(3);
+    geometry->setDrawingMode(QSGGeometry::DrawLineStrip);
+    
+    QSGGeometry::Point2D *vertices = geometry->vertexDataAsPoint2D();
+    
+    for (int i = 0; i < data.points.size(); ++i) {
+        const QPointF &point = data.points[i];
+        float screenX = data.offsetX + (point.x() - data.bounds.left()) * data.scaleX;
+        float screenY = data.offsetY + data.bounds.height() * data.scaleY - 
+                       (point.y() - data.bounds.bottom()) * data.scaleY;
+        vertices[i].set(screenX, screenY);
+    }
+    
+    QSGFlatColorMaterial *material = new QSGFlatColorMaterial;
+    material->setColor(m_lineColor);
+    
+    QSGGeometryNode *node = new QSGGeometryNode;
+    node->setGeometry(geometry);
+    node->setFlag(QSGNode::OwnsGeometry);
+    node->setMaterial(material);
+    node->setFlag(QSGNode::OwnsMaterial);
+    
+    return node;
+}
+
+QSGGeometryNode* GraphRenderer::createNodesNode(const GraphData &data) const
+{
+    if (data.points.isEmpty()) return nullptr;
+    
+    // Create circles for each node (approximated with triangles)
+    int trianglesPerCircle = 12;
+    int verticesPerCircle = trianglesPerCircle * 3;
+    int totalVertices = data.points.size() * verticesPerCircle;
+    
+    QSGGeometry *geometry = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 
+                                           totalVertices);
+    geometry->setDrawingMode(QSGGeometry::DrawTriangles);
+    
+    QSGGeometry::Point2D *vertices = geometry->vertexDataAsPoint2D();
+    int vertexIndex = 0;
+    
+    float nodeRadius = 6.0f;
+    
+    for (const QPointF &point : data.points) {
+        float centerX = data.offsetX + (point.x() - data.bounds.left()) * data.scaleX;
+        float centerY = data.offsetY + data.bounds.height() * data.scaleY - 
+                       (point.y() - data.bounds.bottom()) * data.scaleY;
+        
+        // Create circle using triangles
+        for (int i = 0; i < trianglesPerCircle; ++i) {
+            float angle1 = 2.0f * M_PI * i / trianglesPerCircle;
+            float angle2 = 2.0f * M_PI * (i + 1) / trianglesPerCircle;
+            
+            // Triangle: center, point1, point2
+            vertices[vertexIndex++].set(centerX, centerY);
+            vertices[vertexIndex++].set(centerX + nodeRadius * cos(angle1), 
+                                       centerY + nodeRadius * sin(angle1));
+            vertices[vertexIndex++].set(centerX + nodeRadius * cos(angle2), 
+                                       centerY + nodeRadius * sin(angle2));
+        }
+    }
+    
+    QSGFlatColorMaterial *material = new QSGFlatColorMaterial;
+    material->setColor(m_nodeColor);
+    
+    QSGGeometryNode *node = new QSGGeometryNode;
+    node->setGeometry(geometry);
+    node->setFlag(QSGNode::OwnsGeometry);
+    node->setMaterial(material);
+    node->setFlag(QSGNode::OwnsMaterial);
+    
+    return node;
+}
+
+QSGNode* GraphRenderer::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
+{
+    QSGNode *rootNode = oldNode;
+    if (!rootNode) {
+        rootNode = new QSGNode;
+    } else {
+        // Clear old children
+        rootNode->removeAllChildNodes();
+    }
+    
+    if (m_nodes.isEmpty()) {
+        return rootNode;
+    }
+    
+    GraphData data = calculateGraphData();
+    
+    // Add grid node
+    if (QSGGeometryNode *gridNode = createGridNode(data)) {
+        rootNode->appendChildNode(gridNode);
+    }
+    
+    // Add axis node
+    if (QSGGeometryNode *axisNode = createAxisNode(data)) {
+        rootNode->appendChildNode(axisNode);
+    }
+    
+    // Add graph line node
+    if (QSGGeometryNode *lineNode = createGraphLineNode(data)) {
+        rootNode->appendChildNode(lineNode);
+    }
+    
+    // Add nodes
+    if (QSGGeometryNode *nodesNode = createNodesNode(data)) {
+        rootNode->appendChildNode(nodesNode);
+    }
+    
+    return rootNode;
+}

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import GraphRenderer 1.0
 
 ApplicationWindow {
     id: window
@@ -164,116 +165,75 @@ ApplicationWindow {
                     border.width: 1
                     radius: 4
 
-                    Canvas {
-                        id: graphCanvas
+                    Item {
                         anchors.fill: parent
                         anchors.margins: 8
-                        property var nodes: window.graphNodes
-                        
-                        onNodesChanged: requestPaint()
-                        onWidthChanged: requestPaint()
-                        onHeightChanged: requestPaint()
-                        
-                        onPaint: {
-                            let ctx = getContext("2d")
-                            ctx.clearRect(0, 0, width, height)
+
+                        GraphRenderer {
+                            id: graphRenderer
+                            anchors.fill: parent
+                            nodes: window.graphNodes
+                            gridColor: "#f0f0f0"
+                            axisColor: "#333333"
+                            lineColor: "#2196f3"
+                            nodeColor: "#ff5722"
+                        }
+
+                        // Tick labels for X axis
+                        Repeater {
+                            id: xAxisLabels
+                            model: graphRenderer.nodes.length > 0 ? 11 : 0
                             
-                            if (!nodes || nodes.length === 0) return
-                            
-                            // Calculate bounds for auto-scaling
-                            let minX = Math.min(...nodes.map(n => n.x))
-                            let maxX = Math.max(...nodes.map(n => n.x))
-                            let minY = Math.min(...nodes.map(n => n.y))
-                            let maxY = Math.max(...nodes.map(n => n.y))
-                            
-                            // Add padding and handle single point case
-                            let padding = 40
-                            let rangeX = maxX - minX || 100
-                            let rangeY = maxY - minY || 100
-                            
-                            let scaleX = (width - padding * 2) / rangeX
-                            let scaleY = (height - padding * 2) / rangeY
-                            
-                            // Use same scale for both axes to maintain aspect ratio
-                            let scale = Math.min(scaleX, scaleY)
-                            
-                            // Center the graph
-                            let offsetX = (width - rangeX * scale) / 2
-                            let offsetY = (height - rangeY * scale) / 2
-                            
-                            // Transform coordinates
-                            function transformX(x) {
-                                return offsetX + (x - minX) * scale
-                            }
-                            
-                            function transformY(y) {
-                                return height - (offsetY + (y - minY) * scale)
-                            }
-                            
-                            // Draw grid lines
-                            ctx.strokeStyle = "#f0f0f0"
-                            ctx.lineWidth = 1
-                            for (let i = 0; i <= 10; i++) {
-                                let x = (width / 10) * i
-                                let y = (height / 10) * i
-                                
-                                ctx.beginPath()
-                                ctx.moveTo(x, 0)
-                                ctx.lineTo(x, height)
-                                ctx.stroke()
-                                
-                                ctx.beginPath()
-                                ctx.moveTo(0, y)
-                                ctx.lineTo(width, y)
-                                ctx.stroke()
-                            }
-                            
-                            // Draw connecting lines
-                            if (nodes.length > 1) {
-                                ctx.strokeStyle = "#2196f3"
-                                ctx.lineWidth = 2
-                                ctx.beginPath()
-                                
-                                let firstPoint = true
-                                for (let node of nodes) {
-                                    let x = transformX(node.x)
-                                    let y = transformY(node.y)
-                                    
-                                    if (firstPoint) {
-                                        ctx.moveTo(x, y)
-                                        firstPoint = false
-                                    } else {
-                                        ctx.lineTo(x, y)
-                                    }
+                            Text {
+                                property real dataValue: {
+                                    if (graphRenderer.nodes.length === 0) return 0
+                                    let minX = Math.min(...graphRenderer.nodes.map(n => n.x))
+                                    let maxX = Math.max(...graphRenderer.nodes.map(n => n.x))
+                                    let range = maxX - minX || 1
+                                    return minX + (range * index / 10)
                                 }
-                                ctx.stroke()
+                                
+                                x: {
+                                    if (graphRenderer.nodes.length === 0) return 0
+                                    let margin = 50
+                                    let availableWidth = parent.width - 2 * margin
+                                    return margin + (availableWidth * index / 10) - width / 2
+                                }
+                                
+                                y: parent.height - 25
+                                
+                                text: dataValue.toFixed(1)
+                                font.pixelSize: 10
+                                color: "#666"
                             }
+                        }
+
+                        // Tick labels for Y axis
+                        Repeater {
+                            id: yAxisLabels
+                            model: graphRenderer.nodes.length > 0 ? 9 : 0
                             
-                            // Draw nodes
-                            for (let i = 0; i < nodes.length; i++) {
-                                let node = nodes[i]
-                                let x = transformX(node.x)
-                                let y = transformY(node.y)
+                            Text {
+                                property real dataValue: {
+                                    if (graphRenderer.nodes.length === 0) return 0
+                                    let minY = Math.min(...graphRenderer.nodes.map(n => n.y))
+                                    let maxY = Math.max(...graphRenderer.nodes.map(n => n.y))
+                                    let range = maxY - minY || 1
+                                    return minY + (range * (8 - index) / 8)
+                                }
                                 
-                                // Node circle
-                                ctx.beginPath()
-                                ctx.arc(x, y, 6, 0, 2 * Math.PI)
-                                ctx.fillStyle = "#ff5722"
-                                ctx.fill()
-                                ctx.strokeStyle = "#d84315"
-                                ctx.lineWidth = 2
-                                ctx.stroke()
+                                x: 5
                                 
-                                // Node label
-                                ctx.fillStyle = "#333"
-                                ctx.font = "bold 11px Arial"
-                                ctx.textAlign = "center"
-                                ctx.fillText(`(${node.x}, ${node.y})`, x, y - 12)
+                                y: {
+                                    if (graphRenderer.nodes.length === 0) return 0
+                                    let margin = 50
+                                    let availableHeight = parent.height - 2 * margin
+                                    return margin + (availableHeight * index / 8) - height / 2
+                                }
                                 
-                                // Node index
-                                ctx.fillStyle = "white"
-                                ctx.font = "bold 10px Arial"
-                                ctx.fillText(i.toString(), x, y + 3)
+                                text: dataValue.toFixed(1)
+                                font.pixelSize: 10
+                                color: "#666"
                             }
                         }
                     }

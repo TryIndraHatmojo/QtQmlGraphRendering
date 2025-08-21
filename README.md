@@ -1,13 +1,13 @@
-# Graph Node Drawer
+# Graph Node Drawer - QSGGeometryNode Implementation
 
-A Qt Quick application for drawing graphs based on coordinate input.
+A high-performance Qt Quick application for drawing graphs using QSGGeometryNode for optimal rendering.
 
 ## Features
 
 ### **Resizable Two-Column Layout**
 
 - **Left Column**: Input area for node coordinates
-- **Right Column**: Graph visualization
+- **Right Column**: Graph visualization with QSGGeometryNode rendering
 - **Resizable**: Drag the divider to resize columns
 - **Responsive**: All content adapts to column width changes
 
@@ -19,14 +19,16 @@ A Qt Quick application for drawing graphs based on coordinate input.
 - **Error Display**: Shows parsing errors with line numbers
 - **Node Counter**: Displays current number of nodes
 
-### **Graph Visualization (Right Column)**
+### **Advanced Graph Visualization (Right Column)**
 
+- **QSGGeometryNode Rendering**: Hardware-accelerated graphics using Qt Scene Graph
 - **Auto-scaling**: Graph automatically fits the available space
-- **Grid Background**: Light grid for better visualization
-- **Connected Lines**: Blue lines connecting nodes in sequence
-- **Colored Nodes**: Orange circles with white index numbers
-- **Coordinate Labels**: Shows (x,y) coordinates above each node
-- **Aspect Ratio**: Maintains proper proportions
+- **Grid Lines**: Proper grid with configurable tick spacing
+- **Axis Lines**: X and Y axis with professional styling
+- **Tick Labels**: Numeric labels on both axes showing actual coordinate values
+- **Connected Graph Lines**: Blue lines connecting nodes in sequential order
+- **Colored Nodes**: Orange circular nodes with consistent size
+- **High Performance**: Efficient rendering using OpenGL-backed scene graph
 
 ## Usage Example
 
@@ -40,47 +42,77 @@ A Qt Quick application for drawing graphs based on coordinate input.
 40,80
 ```
 
-### Key Features:
+### Advanced Features:
 
-1. **Resizable Columns**: Drag the vertical divider to adjust column widths
-2. **Error Handling**: Invalid input shows specific error messages
-3. **Auto-scaling**: Graph adapts to different coordinate ranges
-4. **Interactive**: Real-time visualization updates
+1. **Hardware Acceleration**: Uses QSGGeometryNode for optimal performance
+2. **Professional Visualization**: Proper axis lines, tick labels, and grid
+3. **Sequential Node Connection**: Lines connect nodes from first to last input
+4. **Dynamic Scaling**: Automatically adjusts to data range
+5. **Real-time Updates**: Instant visualization on input changes
 
 ## Technical Implementation
 
+### **QSGGeometryNode Architecture:**
+
+1. **GraphRenderer Class (C++)**
+
+   - Custom QQuickItem with QSGGeometryNode implementation
+   - Hardware-accelerated rendering using Qt Scene Graph
+   - Separate geometry nodes for grid, axis, lines, and nodes
+   - Efficient vertex buffer management
+
+2. **Key Components:**
+
+   - **Grid Node**: Creates uniform grid lines using line geometry
+   - **Axis Node**: Draws X and Y axis lines with proper styling
+   - **Graph Line Node**: Connects nodes with line strip geometry
+   - **Nodes Node**: Renders circular nodes using triangle geometry
+   - **Tick Labels**: QML Text items positioned dynamically
+
+3. **Performance Optimizations:**
+   - Scene graph batching for optimal GPU usage
+   - Minimal geometry updates on data changes
+   - Efficient coordinate transformation algorithms
+
 ### **Key Design Decisions:**
 
-1. **SplitView for Resizable Columns**
+1. **QSGGeometryNode over Canvas**
 
-   - Uses `QtQuick.Controls.SplitView` for smooth column resizing
-   - Minimum widths prevent UI breakage
-   - Responsive layout adapts to size changes
+   - Hardware acceleration vs software rendering
+   - Better performance for complex graphs
+   - Professional graphics quality
 
-2. **Canvas for Graph Rendering**
+2. **Modular Rendering**
 
-   - Custom `Canvas` component for high-performance drawing
-   - Auto-scaling algorithm maintains aspect ratio
-   - Grid background for better visual reference
+   - Separate nodes for different visual elements
+   - Independent styling and updates
+   - Clean separation of concerns
 
-3. **Error Handling**
+3. **Dynamic Scaling Algorithm**
 
-   - Validates input format line by line
-   - Shows specific error messages with line numbers
-   - Prevents crashes from invalid data
+   - Maintains aspect ratio
+   - Auto-calculates optimal tick spacing
+   - Centers graph with proper margins
 
-4. **Modern UI Design**
-   - Clean, professional appearance
-   - Color-coded elements (blue lines, orange nodes)
-   - Proper spacing and typography
+4. **Hybrid QML/C++ Architecture**
+   - C++ for performance-critical rendering
+   - QML for UI controls and layout
+   - Clean property-based interface
 
 ### **Code Structure:**
 
-- **ApplicationWindow**: Main container
-- **SplitView**: Resizable column layout
-- **Left Column**: Input controls and validation
-- **Right Column**: Canvas-based graph visualization
-- **JavaScript Functions**: Input parsing and coordinate transformation
+- **main.cpp**: Application entry and type registration
+- **graphrenderer.h/cpp**: QSGGeometryNode implementation
+- **Main.qml**: UI layout with GraphRenderer integration
+- **CMakeLists.txt**: Build configuration
+
+### **Rendering Pipeline:**
+
+1. Parse input coordinates
+2. Calculate data bounds and scaling factors
+3. Generate geometry for grid, axis, lines, and nodes
+4. Update QSGGeometryNode vertices
+5. Apply materials and render to screen
 
 ## Building
 
@@ -93,6 +125,14 @@ ninja
 ## Dependencies
 
 - Qt 6.9+
-- QtQuick
+- QtQuick (Scene Graph)
 - QtQuick.Controls
 - QtQuick.Layouts
+- OpenGL (via Qt Scene Graph)
+
+## Performance Benefits
+
+- **Hardware Acceleration**: Leverages GPU for rendering
+- **Efficient Updates**: Only regenerates geometry when needed
+- **Scalable**: Handles large datasets without performance degradation
+- **Smooth Interaction**: Responsive UI with real-time updates
