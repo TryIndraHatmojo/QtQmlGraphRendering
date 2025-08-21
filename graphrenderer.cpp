@@ -1,6 +1,9 @@
 #include "graphrenderer.h"
 #include <QtQuick/QSGGeometry>
+#include <QtQuick/QQuickWindow>
 #include <QtGui/QColor>
+#include <QtGui/QPainter>
+#include <QtGui/QPixmap>
 #include <QtCore/QDebug>
 #include <cmath>
 
@@ -10,9 +13,13 @@ GraphRenderer::GraphRenderer(QQuickItem *parent)
     , m_axisColor("#333333")
     , m_lineColor("#2196f3")
     , m_nodeColor("#ff5722")
+    , m_tickLabelColor("#666666")
+    , m_tickLabelSize(10)
     , m_geometryChanged(false)
 {
     setFlag(ItemHasContents, true);
+    m_tickFont.setPixelSize(m_tickLabelSize);
+    m_tickFont.setFamily("Arial");
 }
 
 void GraphRenderer::setNodes(const QVariantList &nodes)
@@ -57,6 +64,25 @@ void GraphRenderer::setNodeColor(const QColor &color)
     if (m_nodeColor != color) {
         m_nodeColor = color;
         emit nodeColorChanged();
+        update();
+    }
+}
+
+void GraphRenderer::setTickLabelColor(const QColor &color)
+{
+    if (m_tickLabelColor != color) {
+        m_tickLabelColor = color;
+        emit tickLabelColorChanged();
+        update();
+    }
+}
+
+void GraphRenderer::setTickLabelSize(int size)
+{
+    if (m_tickLabelSize != size) {
+        m_tickLabelSize = size;
+        m_tickFont.setPixelSize(size);
+        emit tickLabelSizeChanged();
         update();
     }
 }
@@ -123,6 +149,22 @@ GraphRenderer::GraphData GraphRenderer::calculateGraphData() const
     data.tickCountY = 8;
     data.tickSpacingX = data.bounds.width() / data.tickCountX;
     data.tickSpacingY = data.bounds.height() / data.tickCountY;
+    
+    // Calculate tick values and positions
+    for (int i = 0; i <= data.tickCountX; ++i) {
+        float value = data.bounds.left() + i * data.tickSpacingX;
+        float screenX = data.offsetX + (value - data.bounds.left()) * data.scaleX;
+        data.xTickValues.append(value);
+        data.xTickPositions.append(QPointF(screenX, data.offsetY + data.bounds.height() * data.scaleY + 15));
+    }
+    
+    for (int i = 0; i <= data.tickCountY; ++i) {
+        float value = data.bounds.bottom() + i * data.tickSpacingY;
+        float screenY = data.offsetY + data.bounds.height() * data.scaleY - 
+                       (value - data.bounds.bottom()) * data.scaleY;
+        data.yTickValues.append(value);
+        data.yTickPositions.append(QPointF(data.offsetX - 30, screenY));
+    }
     
     return data;
 }
@@ -286,6 +328,67 @@ QSGGeometryNode* GraphRenderer::createNodesNode(const GraphData &data) const
     return node;
 }
 
+QSGSimpleTextureNode* GraphRenderer::createTextNode(const QString &text, const QPointF &position, const QColor &color) const
+{
+    if (text.isEmpty()) return nullptr;
+    
+    QFontMetrics fm(m_tickFont);
+    QRect textRect = fm.boundingRect(text);
+    
+    // Create a pixmap to render text
+    QPixmap textPixmap(textRect.width() + 4, textRect.height() + 4);
+    textPixmap.fill(Qt::transparent);
+    
+    QPainter painter(&textPixmap);
+    painter.setFont(m_tickFont);
+    painter.setPen(color);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.drawText(2, textRect.height(), text);
+    
+    // Create texture from pixmap
+    QSGTexture *texture = window()->createTextureFromImage(textPixmap.toImage());
+    
+    QSGSimpleTextureNode *textNode = new QSGSimpleTextureNode;
+    textNode->setTexture(texture);
+    textNode->setFlag(QSGNode::OwnedByParent);
+    
+    // Position the text node
+    QRectF rect(position.x() - textRect.width() / 2, 
+                position.y() - textRect.height() / 2,
+                textRect.width() + 4, 
+                textRect.height() + 4);
+    textNode->setRect(rect);
+    
+    return textNode;
+}
+
+QSGNode* GraphRenderer::createTickLabelsNode(const GraphData &data) const
+{
+    if (data.points.isEmpty()) return nullptr;
+    
+    QSGNode *labelsNode = new QSGNode;
+    
+    // X-axis tick labels
+    for (int i = 0; i < data.xTickValues.size(); ++i) {
+        QString text = QString::number(data.xTickValues[i], 'f', 1);
+        QSGSimpleTextureNode *textNode = createTextNode(text, data.xTickPositions[i], m_tickLabelColor);
+        if (textNode) {
+            labelsNode->appendChildNode(textNode);
+        }
+    }
+    
+    // Y-axis tick labels
+    for (int i = 0; i < data.yTickValues.size(); ++i) {
+        QString text = QString::number(data.yTickValues[i], 'f', 1);
+        QSGSimpleTextureNode *textNode = createTextNode(text, data.yTickPositions[i], m_tickLabelColor);
+        if (textNode) {
+            labelsNode->appendChildNode(textNode);
+        }
+    }
+    
+    return labelsNode;
+}
+
 QSGNode* GraphRenderer::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
 {
     QSGNode *rootNode = oldNode;
@@ -310,6 +413,11 @@ QSGNode* GraphRenderer::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     // Add axis node
     if (QSGGeometryNode *axisNode = createAxisNode(data)) {
         rootNode->appendChildNode(axisNode);
+    }
+    
+    // Add tick labels node
+    if (QSGNode *tickLabelsNode = createTickLabelsNode(data)) {
+        rootNode->appendChildNode(tickLabelsNode);
     }
     
     // Add graph line node

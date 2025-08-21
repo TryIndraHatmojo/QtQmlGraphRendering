@@ -5,6 +5,9 @@
 #include <QtQuick/QSGGeometryNode>
 #include <QtQuick/QSGFlatColorMaterial>
 #include <QtQuick/QSGVertexColorMaterial>
+#include <QtQuick/QSGSimpleTextureNode>
+#include <QtGui/QFont>
+#include <QtGui/QFontMetrics>
 #include <QVariantList>
 
 class GraphRenderer : public QQuickItem
@@ -15,6 +18,8 @@ class GraphRenderer : public QQuickItem
     Q_PROPERTY(QColor axisColor READ axisColor WRITE setAxisColor NOTIFY axisColorChanged)
     Q_PROPERTY(QColor lineColor READ lineColor WRITE setLineColor NOTIFY lineColorChanged)
     Q_PROPERTY(QColor nodeColor READ nodeColor WRITE setNodeColor NOTIFY nodeColorChanged)
+    Q_PROPERTY(QColor tickLabelColor READ tickLabelColor WRITE setTickLabelColor NOTIFY tickLabelColorChanged)
+    Q_PROPERTY(int tickLabelSize READ tickLabelSize WRITE setTickLabelSize NOTIFY tickLabelSizeChanged)
     
 public:
     explicit GraphRenderer(QQuickItem *parent = nullptr);
@@ -33,6 +38,12 @@ public:
     
     QColor nodeColor() const { return m_nodeColor; }
     void setNodeColor(const QColor &color);
+    
+    QColor tickLabelColor() const { return m_tickLabelColor; }
+    void setTickLabelColor(const QColor &color);
+    
+    int tickLabelSize() const { return m_tickLabelSize; }
+    void setTickLabelSize(int size);
 
 protected:
     QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) override;
@@ -43,6 +54,8 @@ signals:
     void axisColorChanged();
     void lineColorChanged();
     void nodeColorChanged();
+    void tickLabelColorChanged();
+    void tickLabelSizeChanged();
 
 private:
     struct GraphData {
@@ -52,6 +65,10 @@ private:
         float offsetX, offsetY;
         int tickCountX, tickCountY;
         float tickSpacingX, tickSpacingY;
+        QList<float> xTickValues;
+        QList<float> yTickValues;
+        QList<QPointF> xTickPositions;
+        QList<QPointF> yTickPositions;
     };
     
     GraphData calculateGraphData() const;
@@ -59,14 +76,19 @@ private:
     QSGGeometryNode* createAxisNode(const GraphData &data) const;
     QSGGeometryNode* createGraphLineNode(const GraphData &data) const;
     QSGGeometryNode* createNodesNode(const GraphData &data) const;
+    QSGNode* createTickLabelsNode(const GraphData &data) const;
+    QSGSimpleTextureNode* createTextNode(const QString &text, const QPointF &position, const QColor &color) const;
     
     QVariantList m_nodes;
     QColor m_gridColor;
     QColor m_axisColor;
     QColor m_lineColor;
     QColor m_nodeColor;
+    QColor m_tickLabelColor;
+    int m_tickLabelSize;
     
     bool m_geometryChanged;
+    QFont m_tickFont;
 };
 
 #endif // GRAPHRENDERER_H

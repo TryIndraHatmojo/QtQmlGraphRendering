@@ -21,14 +21,14 @@ A high-performance Qt Quick application for drawing graphs using QSGGeometryNode
 
 ### **Advanced Graph Visualization (Right Column)**
 
-- **QSGGeometryNode Rendering**: Hardware-accelerated graphics using Qt Scene Graph
-- **Auto-scaling**: Graph automatically fits the available space
-- **Grid Lines**: Proper grid with configurable tick spacing
-- **Axis Lines**: X and Y axis with professional styling
-- **Tick Labels**: Numeric labels on both axes showing actual coordinate values
-- **Connected Graph Lines**: Blue lines connecting nodes in sequential order
-- **Colored Nodes**: Orange circular nodes with consistent size
-- **High Performance**: Efficient rendering using OpenGL-backed scene graph
+- **Complete QSGGeometryNode Pipeline**: All rendering elements use hardware-accelerated geometry nodes
+- **QSGGeometryNode Grid**: Grid lines rendered using line geometry with optimal GPU performance
+- **QSGGeometryNode Axis**: X and Y axis lines implemented as dedicated geometry nodes
+- **QSGGeometryNode Tick Labels**: Text labels rendered to textures and displayed via QSGSimpleTextureNode
+- **Sequential Node Connections**: Blue lines connecting nodes using line strip geometry
+- **Hardware-Rendered Nodes**: Circular nodes created with triangle fan geometry for smooth appearance
+- **Auto-scaling**: Graph automatically fits the available space with proper aspect ratio
+- **High Performance**: Complete Qt Scene Graph integration for maximum GPU utilization
 
 ## Usage Example
 
@@ -63,11 +63,11 @@ A high-performance Qt Quick application for drawing graphs using QSGGeometryNode
 
 2. **Key Components:**
 
-   - **Grid Node**: Creates uniform grid lines using line geometry
-   - **Axis Node**: Draws X and Y axis lines with proper styling
-   - **Graph Line Node**: Connects nodes with line strip geometry
-   - **Nodes Node**: Renders circular nodes using triangle geometry
-   - **Tick Labels**: QML Text items positioned dynamically
+   - **Grid Node**: Creates uniform grid lines using QSGGeometry with line drawing mode
+   - **Axis Node**: Draws X and Y axis lines with proper styling using dedicated geometry
+   - **Tick Labels Node**: Renders text to pixmaps, converts to textures, displays via QSGSimpleTextureNode
+   - **Graph Line Node**: Connects nodes with line strip geometry for optimal performance
+   - **Nodes Node**: Renders circular nodes using triangle geometry with smooth appearance
 
 3. **Performance Optimizations:**
    - Scene graph batching for optimal GPU usage

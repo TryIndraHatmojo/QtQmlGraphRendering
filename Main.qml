@@ -165,77 +165,17 @@ ApplicationWindow {
                     border.width: 1
                     radius: 4
 
-                    Item {
+                    GraphRenderer {
+                        id: graphRenderer
                         anchors.fill: parent
                         anchors.margins: 8
-
-                        GraphRenderer {
-                            id: graphRenderer
-                            anchors.fill: parent
-                            nodes: window.graphNodes
-                            gridColor: "#f0f0f0"
-                            axisColor: "#333333"
-                            lineColor: "#2196f3"
-                            nodeColor: "#ff5722"
-                        }
-
-                        // Tick labels for X axis
-                        Repeater {
-                            id: xAxisLabels
-                            model: graphRenderer.nodes.length > 0 ? 11 : 0
-                            
-                            Text {
-                                property real dataValue: {
-                                    if (graphRenderer.nodes.length === 0) return 0
-                                    let minX = Math.min(...graphRenderer.nodes.map(n => n.x))
-                                    let maxX = Math.max(...graphRenderer.nodes.map(n => n.x))
-                                    let range = maxX - minX || 1
-                                    return minX + (range * index / 10)
-                                }
-                                
-                                x: {
-                                    if (graphRenderer.nodes.length === 0) return 0
-                                    let margin = 50
-                                    let availableWidth = parent.width - 2 * margin
-                                    return margin + (availableWidth * index / 10) - width / 2
-                                }
-                                
-                                y: parent.height - 25
-                                
-                                text: dataValue.toFixed(1)
-                                font.pixelSize: 10
-                                color: "#666"
-                            }
-                        }
-
-                        // Tick labels for Y axis
-                        Repeater {
-                            id: yAxisLabels
-                            model: graphRenderer.nodes.length > 0 ? 9 : 0
-                            
-                            Text {
-                                property real dataValue: {
-                                    if (graphRenderer.nodes.length === 0) return 0
-                                    let minY = Math.min(...graphRenderer.nodes.map(n => n.y))
-                                    let maxY = Math.max(...graphRenderer.nodes.map(n => n.y))
-                                    let range = maxY - minY || 1
-                                    return minY + (range * (8 - index) / 8)
-                                }
-                                
-                                x: 5
-                                
-                                y: {
-                                    if (graphRenderer.nodes.length === 0) return 0
-                                    let margin = 50
-                                    let availableHeight = parent.height - 2 * margin
-                                    return margin + (availableHeight * index / 8) - height / 2
-                                }
-                                
-                                text: dataValue.toFixed(1)
-                                font.pixelSize: 10
-                                color: "#666"
-                            }
-                        }
+                        nodes: window.graphNodes
+                        gridColor: "#f0f0f0"
+                        axisColor: "#333333"
+                        lineColor: "#2196f3"
+                        nodeColor: "#ff5722"
+                        tickLabelColor: "#666666"
+                        tickLabelSize: 10
                     }
 
                     // Placeholder text when no nodes
