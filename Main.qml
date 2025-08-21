@@ -7,7 +7,7 @@ ApplicationWindow {
     width: 900
     height: 600
     visible: true
-    title: qsTr("Graph Node Drawer")
+    title: qsTr("Graph Node Drawer - Canvas Implementation")
 
     property string errorMessage: ""
     property var graphNodes: []
@@ -150,7 +150,7 @@ ApplicationWindow {
                 spacing: 8
 
                 Label {
-                    text: "Graph Visualization"
+                    text: "Graph Visualization (Canvas)"
                     font.bold: true
                     font.pixelSize: 16
                     Layout.fillWidth: true
@@ -175,31 +175,31 @@ ApplicationWindow {
                         onHeightChanged: requestPaint()
                         
                         onPaint: {
-                            let ctx = getContext("2d")
+                            var ctx = getContext("2d")
                             ctx.clearRect(0, 0, width, height)
                             
                             if (!nodes || nodes.length === 0) return
                             
                             // Calculate bounds for auto-scaling
-                            let minX = Math.min(...nodes.map(n => n.x))
-                            let maxX = Math.max(...nodes.map(n => n.x))
-                            let minY = Math.min(...nodes.map(n => n.y))
-                            let maxY = Math.max(...nodes.map(n => n.y))
+                            var minX = Math.min.apply(null, nodes.map(function(n) { return n.x }))
+                            var maxX = Math.max.apply(null, nodes.map(function(n) { return n.x }))
+                            var minY = Math.min.apply(null, nodes.map(function(n) { return n.y }))
+                            var maxY = Math.max.apply(null, nodes.map(function(n) { return n.y }))
                             
                             // Add padding and handle single point case
-                            let padding = 40
-                            let rangeX = maxX - minX || 100
-                            let rangeY = maxY - minY || 100
+                            var padding = 60
+                            var rangeX = maxX - minX || 100
+                            var rangeY = maxY - minY || 100
                             
-                            let scaleX = (width - padding * 2) / rangeX
-                            let scaleY = (height - padding * 2) / rangeY
+                            var scaleX = (width - padding * 2) / rangeX
+                            var scaleY = (height - padding * 2) / rangeY
                             
                             // Use same scale for both axes to maintain aspect ratio
-                            let scale = Math.min(scaleX, scaleY)
+                            var scale = Math.min(scaleX, scaleY)
                             
                             // Center the graph
-                            let offsetX = (width - rangeX * scale) / 2
-                            let offsetY = (height - rangeY * scale) / 2
+                            var offsetX = (width - rangeX * scale) / 2
+                            var offsetY = (height - rangeY * scale) / 2
                             
                             // Transform coordinates
                             function transformX(x) {
@@ -210,34 +210,84 @@ ApplicationWindow {
                                 return height - (offsetY + (y - minY) * scale)
                             }
                             
-                            // Draw grid lines
+                            // Calculate tick spacing
+                            var tickCountX = 10
+                            var tickCountY = 8
+                            var tickSpacingX = rangeX / tickCountX
+                            var tickSpacingY = rangeY / tickCountY
+                            
+                            // Draw gridlines for each tick
                             ctx.strokeStyle = "#f0f0f0"
                             ctx.lineWidth = 1
-                            for (let i = 0; i <= 10; i++) {
-                                let x = (width / 10) * i
-                                let y = (height / 10) * i
+                            
+                            // Vertical gridlines
+                            for (var i = 0; i <= tickCountX; i++) {
+                                var x = minX + i * tickSpacingX
+                                var screenX = transformX(x)
                                 
                                 ctx.beginPath()
-                                ctx.moveTo(x, 0)
-                                ctx.lineTo(x, height)
-                                ctx.stroke()
-                                
-                                ctx.beginPath()
-                                ctx.moveTo(0, y)
-                                ctx.lineTo(width, y)
+                                ctx.moveTo(screenX, offsetY)
+                                ctx.lineTo(screenX, height - offsetY)
                                 ctx.stroke()
                             }
                             
-                            // Draw connecting lines
+                            // Horizontal gridlines
+                            for (var i = 0; i <= tickCountY; i++) {
+                                var y = minY + i * tickSpacingY
+                                var screenY = transformY(y)
+                                
+                                ctx.beginPath()
+                                ctx.moveTo(offsetX, screenY)
+                                ctx.lineTo(width - offsetX, screenY)
+                                ctx.stroke()
+                            }
+                            
+                            // Draw X and Y axis lines
+                            ctx.strokeStyle = "#333333"
+                            ctx.lineWidth = 2
+                            
+                            // X-axis
+                            ctx.beginPath()
+                            ctx.moveTo(offsetX, height - offsetY)
+                            ctx.lineTo(width - offsetX, height - offsetY)
+                            ctx.stroke()
+                            
+                            // Y-axis
+                            ctx.beginPath()
+                            ctx.moveTo(offsetX, offsetY)
+                            ctx.lineTo(offsetX, height - offsetY)
+                            ctx.stroke()
+                            
+                            // Draw tick labels on X-axis
+                            ctx.fillStyle = "#666666"
+                            ctx.font = "10px Arial"
+                            ctx.textAlign = "center"
+                            
+                            for (var i = 0; i <= tickCountX; i++) {
+                                var value = minX + i * tickSpacingX
+                                var screenX = transformX(value)
+                                ctx.fillText(value.toFixed(1), screenX, height - offsetY + 20)
+                            }
+                            
+                            // Draw tick labels on Y-axis
+                            ctx.textAlign = "right"
+                            for (var i = 0; i <= tickCountY; i++) {
+                                var value = minY + i * tickSpacingY
+                                var screenY = transformY(value)
+                                ctx.fillText(value.toFixed(1), offsetX - 10, screenY + 4)
+                            }
+                            
+                            // Draw connecting lines between nodes (from first to last)
                             if (nodes.length > 1) {
                                 ctx.strokeStyle = "#2196f3"
-                                ctx.lineWidth = 2
+                                ctx.lineWidth = 3
                                 ctx.beginPath()
                                 
-                                let firstPoint = true
-                                for (let node of nodes) {
-                                    let x = transformX(node.x)
-                                    let y = transformY(node.y)
+                                var firstPoint = true
+                                for (var j = 0; j < nodes.length; j++) {
+                                    var node = nodes[j]
+                                    var x = transformX(node.x)
+                                    var y = transformY(node.y)
                                     
                                     if (firstPoint) {
                                         ctx.moveTo(x, y)
@@ -250,30 +300,30 @@ ApplicationWindow {
                             }
                             
                             // Draw nodes
-                            for (let i = 0; i < nodes.length; i++) {
-                                let node = nodes[i]
-                                let x = transformX(node.x)
-                                let y = transformY(node.y)
+                            for (var i = 0; i < nodes.length; i++) {
+                                var node = nodes[i]
+                                var x = transformX(node.x)
+                                var y = transformY(node.y)
                                 
                                 // Node circle
                                 ctx.beginPath()
-                                ctx.arc(x, y, 6, 0, 2 * Math.PI)
+                                ctx.arc(x, y, 8, 0, 2 * Math.PI)
                                 ctx.fillStyle = "#ff5722"
                                 ctx.fill()
                                 ctx.strokeStyle = "#d84315"
                                 ctx.lineWidth = 2
                                 ctx.stroke()
                                 
-                                // Node label
-                                ctx.fillStyle = "#333"
-                                ctx.font = "bold 11px Arial"
-                                ctx.textAlign = "center"
-                                ctx.fillText(`(${node.x}, ${node.y})`, x, y - 12)
-                                
                                 // Node index
                                 ctx.fillStyle = "white"
                                 ctx.font = "bold 10px Arial"
+                                ctx.textAlign = "center"
                                 ctx.fillText(i.toString(), x, y + 3)
+                                
+                                // Node coordinates label
+                                ctx.fillStyle = "#333"
+                                ctx.font = "bold 9px Arial"
+                                ctx.fillText("(" + node.x + ", " + node.y + ")", x, y - 15)
                             }
                         }
                     }
@@ -294,25 +344,25 @@ ApplicationWindow {
     // Parse input and create nodes
     function parseAndDrawNodes() {
         window.errorMessage = ""
-        let nodes = []
+        var nodes = []
         
         try {
-            let lines = inputArea.text.split('\n')
+            var lines = inputArea.text.split('\n')
             
-            for (let i = 0; i < lines.length; i++) {
-                let line = lines[i].trim()
+            for (var i = 0; i < lines.length; i++) {
+                var line = lines[i].trim()
                 if (line === "") continue
                 
-                let parts = line.split(',')
+                var parts = line.split(',')
                 if (parts.length !== 2) {
-                    throw new Error(`Line ${i + 1}: Expected format 'x,y', got '${line}'`)
+                    throw new Error("Line " + (i + 1) + ": Expected format 'x,y', got '" + line + "'")
                 }
                 
-                let x = parseFloat(parts[0].trim())
-                let y = parseFloat(parts[1].trim())
+                var x = parseFloat(parts[0].trim())
+                var y = parseFloat(parts[1].trim())
                 
                 if (isNaN(x) || isNaN(y)) {
-                    throw new Error(`Line ${i + 1}: Invalid numbers in '${line}'`)
+                    throw new Error("Line " + (i + 1) + ": Invalid numbers in '" + line + "'")
                 }
                 
                 nodes.push({ x: x, y: y })
