@@ -61,13 +61,7 @@ ApplicationWindow {
                         selectByMouse: true
                         font.family: "Courier New"
                         font.pixelSize: 12
-
-                        background: Rectangle {
-                            color: "white"
-                            border.color: "#ccc"
-                            border.width: 1
-                            radius: 4
-                        }
+                        // Hapus custom background untuk menghindari style conflict
                     }
                 }
 
@@ -95,13 +89,7 @@ ApplicationWindow {
                             window.errorMessage = ""
                             window.graphNodes = []
                         }
-
-                        background: Rectangle {
-                            color: parent.pressed ? "#e0e0e0" : parent.hovered ? "#f0f0f0" : "#ffffff"
-                            border.color: "#ccc"
-                            border.width: 1
-                            radius: 4
-                        }
+                        // Hapus custom background untuk menghindari style conflict
                     }
 
                     Button {
@@ -109,21 +97,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         highlighted: true
                         onClicked: parseAndDrawNodes()
-
-                        background: Rectangle {
-                            color: parent.pressed ? "#1976d2" : parent.hovered ? "#2196f3" : "#1e88e5"
-                            border.color: "#1565c0"
-                            border.width: 1
-                            radius: 4
-                        }
-
-                        contentItem: Text {
-                            text: parent.text
-                            color: "white"
-                            font.bold: true
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
+                        // Hapus custom background dan contentItem untuk menghindari style conflict
                     }
                 }
 
@@ -176,36 +150,8 @@ ApplicationWindow {
                         to: 5.0
                         stepSize: 0.1
                         value: window.zoomLevel
+                        // Hapus custom background dan handle untuk menghindari style conflict
                         
-                        background: Rectangle {
-                            x: zoomSlider.leftPadding
-                            y: zoomSlider.topPadding + zoomSlider.availableHeight / 2 - height / 2
-                            implicitWidth: 200
-                            implicitHeight: 4
-                            width: zoomSlider.availableWidth
-                            height: implicitHeight
-                            radius: 2
-                            color: "#e0e0e0"
-
-                            Rectangle {
-                                width: zoomSlider.visualPosition * parent.width
-                                height: parent.height
-                                color: "#2196f3"
-                                radius: 2
-                            }
-                        }
-
-                        handle: Rectangle {
-                            x: zoomSlider.leftPadding + zoomSlider.visualPosition * (zoomSlider.availableWidth - width)
-                            y: zoomSlider.topPadding + zoomSlider.availableHeight / 2 - height / 2
-                            implicitWidth: 20
-                            implicitHeight: 20
-                            radius: 10
-                            color: zoomSlider.pressed ? "#1976d2" : "#2196f3"
-                            border.color: "#1565c0"
-                            border.width: 1
-                        }
-
                         onValueChanged: {
                             window.zoomLevel = value
                             graphRenderer.zoomLevel = value
@@ -226,28 +172,33 @@ ApplicationWindow {
                             window.zoomLevel = 1.0
                             zoomSlider.value = 1.0
                         }
-
-                        background: Rectangle {
-                            color: parent.pressed ? "#e0e0e0" : parent.hovered ? "#f0f0f0" : "#ffffff"
-                            border.color: "#ccc"
-                            border.width: 1
-                            radius: 4
-                        }
+                        // Hapus custom background untuk menghindari style conflict
                     }
                 }
 
-                Rectangle {
+                Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    color: "#fafafa"
-                    border.color: "#e0e0e0"
-                    border.width: 1
-                    radius: 4
+                    clip: true  // Penting: Mencegah GraphRenderer tembus keluar container
+                    
+                    Label {
+                        text: "Graph will be displayed here"
+                        
+                        color: "#999"
+                        
+                        font.pixelSize: 14
+                    }
 
                     GraphRenderer {
                         id: graphRenderer
+                        // Positioning dengan margin kecil - top margin dikurangi drastis
                         anchors.fill: parent
-                        anchors.margins: 8
+                        anchors.centerIn: parent
+                        anchors.leftMargin: 8      // 8px margin kiri
+                        anchors.rightMargin: 8     // 8px margin kanan
+                        anchors.bottomMargin: 8    // 8px margin bawah
+                        anchors.topMargin: 4       // 4px margin atas (minimal)
+                        
                         nodes: window.graphNodes
                         zoomLevel: window.zoomLevel
                         
@@ -257,6 +208,9 @@ ApplicationWindow {
                         nodeColor: "#ff5722"
                         tickLabelColor: "#666666"
                         tickLabelSize: 10
+                        Component.onCompleted: {
+                            console.log(parent)
+                        }
                     }
 
                     // Placeholder text when no nodes

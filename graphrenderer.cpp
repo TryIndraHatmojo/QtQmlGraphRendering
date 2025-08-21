@@ -120,7 +120,7 @@ GraphRenderer::GraphData GraphRenderer::calculateGraphData() const
         return data;
     }
     
-    // Calculate bounds
+    // Calculate bounds for data
     float minX = data.points[0].x();
     float maxX = data.points[0].x();
     float minY = data.points[0].y();
@@ -133,52 +133,78 @@ GraphRenderer::GraphData GraphRenderer::calculateGraphData() const
         maxY = std::max(maxY, (float)point.y());
     }
     
-    // Add padding
-    float padX = (maxX - minX) * 0.1f;
-    float padY = (maxY - minY) * 0.1f;
-    if (padX == 0) padX = 1.0f;
-    if (padY == 0) padY = 1.0f;
+    // Extend bounds to include origin (0,0) and add padding
+    minX = std::min(minX, 0.0f) - 2.0f;
+    minY = std::min(minY, 0.0f) - 2.0f;
+    maxX = std::max(maxX, 0.0f) + 2.0f;
+    maxY = std::max(maxY, 0.0f) + 2.0f;
     
-    data.bounds = QRectF(minX - padX, minY - padY, 
-                        (maxX - minX) + 2 * padX, 
-                        (maxY - minY) + 2 * padY);
+    data.bounds = QRectF(minX, minY, maxX - minX, maxY - minY);
     
-    // Calculate scale and offset for rendering
-    float margin = 50.0f;
-    float availableWidth = width() - 2 * margin;
-    float availableHeight = height() - 2 * margin;
+    // Use available widget size to fit the graph optimally
+    float availableWidth = width() - 80;  // Leave 40px margin on each side
+    float availableHeight = height() - 80; // Leave 40px margin top/bottom
     
-    data.scaleX = availableWidth / data.bounds.width();
-    data.scaleY = availableHeight / data.bounds.height();
+    // Calculate scale based on available space and desired fit
+    float scaleFromWidth = availableWidth / data.bounds.width();
+    float scaleFromHeight = availableHeight / data.bounds.height();
     
-    // Use uniform scale to maintain aspect ratio and apply zoom
-    float scale = std::min(data.scaleX, data.scaleY) * m_zoomLevel;
-    data.scaleX = data.scaleY = scale;
+    // Use the smaller scale to fit everything in view, but apply zoom
+    float baseScale = std::min(scaleFromWidth, scaleFromHeight);
+    data.scaleX = data.scaleY = baseScale * m_zoomLevel;
     
-    // Center the graph
-    data.offsetX = margin + (availableWidth - data.bounds.width() * scale) / 2.0f;
-    data.offsetY = margin + (availableHeight - data.bounds.height() * scale) / 2.0f;
+    // Center the coordinate system in the widget
+    // Position (0,0) appropriately within the available space
+    float graphWidth = data.bounds.width() * data.scaleX;
+    float graphHeight = data.bounds.height() * data.scaleY;
     
-    // Calculate tick spacing (adjust for zoom)
-    data.tickCountX = std::max(5, std::min(15, static_cast<int>(10 / m_zoomLevel)));
-    data.tickCountY = std::max(4, std::min(12, static_cast<int>(8 / m_zoomLevel)));
-    data.tickSpacingX = data.bounds.width() / data.tickCountX;
-    data.tickSpacingY = data.bounds.height() / data.tickCountY;
+    // Center horizontally
+    data.offsetX = (width() - graphWidth) / 2.0f - data.bounds.left() * data.scaleX;
     
-    // Calculate tick values and positions
-    for (int i = 0; i <= data.tickCountX; ++i) {
-        float value = data.bounds.left() + i * data.tickSpacingX;
-        float screenX = data.offsetX + (value - data.bounds.left()) * data.scaleX;
-        data.xTickValues.append(value);
-        data.xTickPositions.append(QPointF(screenX, data.offsetY + data.bounds.height() * data.scaleY + 15));
+    // Position with (0,0) at bottom-left of the coordinate system
+    // Bottom margin + space for the coordinate system height
+    data.offsetY = height() - (height() - graphHeight) / 2.0f + data.bounds.bottom() * data.scaleY;
+    
+    // Calculate grid spacing based on scale
+    float unitSpacing = 1.0f;
+    
+    // Adjust grid density based on effective scale
+    if (data.scaleX < 15) {
+        unitSpacing = 5.0f; // 5 unit spacing when zoomed out
+    } else if (data.scaleX > 100) {
+        unitSpacing = 0.5f; // 0.5 unit spacing when zoomed in
     }
     
-    for (int i = 0; i <= data.tickCountY; ++i) {
-        float value = data.bounds.bottom() + i * data.tickSpacingY;
-        float screenY = data.offsetY + data.bounds.height() * data.scaleY - 
-                       (value - data.bounds.bottom()) * data.scaleY;
-        data.yTickValues.append(value);
-        data.yTickPositions.append(QPointF(data.offsetX - 30, screenY));
+    data.tickSpacingX = data.tickSpacingY = unitSpacing;
+    
+    // Calculate tick counts based on bounds
+    data.tickCountX = static_cast<int>(std::ceil(data.bounds.width() / unitSpacing));
+    data.tickCountY = static_cast<int>(std::ceil(data.bounds.height() / unitSpacing));
+    
+    // Calculate tick values and positions
+    data.xTickValues.clear();
+    data.xTickPositions.clear();
+    data.yTickValues.clear();
+    data.yTickPositions.clear();
+    
+    // X-axis ticks (including 0)
+    float startX = std::floor(data.bounds.left() / unitSpacing) * unitSpacing;
+    for (float x = startX; x <= data.bounds.right() + unitSpacing; x += unitSpacing) {
+        float screenX = data.offsetX + x * data.scaleX;
+        if (screenX >= 0 && screenX <= width()) {
+            data.xTickValues.append(x);
+            data.xTickPositions.append(QPointF(screenX, data.offsetY + 15));
+        }
+    }
+    
+    // Y-axis ticks (including 0)
+    float startY = std::floor(data.bounds.bottom() / unitSpacing) * unitSpacing;
+    for (float y = startY; y <= data.bounds.top() + unitSpacing; y += unitSpacing) {
+        float screenY = data.offsetY - y * data.scaleY;
+        if (screenY >= 0 && screenY <= height()) {
+            data.yTickValues.append(y);
+            data.yTickPositions.append(QPointF(data.offsetX - 35, screenY));
+        }
     }
     
     return data;
@@ -188,10 +214,9 @@ QSGGeometryNode* GraphRenderer::createGridNode(const GraphData &data) const
 {
     if (data.points.isEmpty()) return nullptr;
     
-    // Calculate number of grid lines
-    int verticalLines = data.tickCountX + 1;
-    int horizontalLines = data.tickCountY + 1;
-    int totalLines = verticalLines + horizontalLines;
+    // Calculate total number of grid lines (both from ticks)
+    int totalLines = data.xTickValues.size() + data.yTickValues.size();
+    if (totalLines == 0) return nullptr;
     
     QSGGeometry *geometry = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 
                                            totalLines * 2);
@@ -201,24 +226,34 @@ QSGGeometryNode* GraphRenderer::createGridNode(const GraphData &data) const
     QSGGeometry::Point2D *vertices = geometry->vertexDataAsPoint2D();
     int vertexIndex = 0;
     
-    // Vertical grid lines
-    for (int i = 0; i <= data.tickCountX; ++i) {
-        float x = data.bounds.left() + i * data.tickSpacingX;
-        float screenX = data.offsetX + (x - data.bounds.left()) * data.scaleX;
-        
-        vertices[vertexIndex++].set(screenX, data.offsetY);
-        vertices[vertexIndex++].set(screenX, data.offsetY + data.bounds.height() * data.scaleY);
+    // Vertical grid lines (at X tick positions)
+    for (float x : data.xTickValues) {
+        float screenX = data.offsetX + x * data.scaleX;
+        if (screenX >= 0 && screenX <= width()) {
+            // Draw from bottom to top of visible area
+            float topY = std::max(0.0f, static_cast<float>(data.offsetY - data.bounds.top() * data.scaleY));
+            float bottomY = std::min(static_cast<float>(height()), static_cast<float>(data.offsetY - data.bounds.bottom() * data.scaleY));
+            
+            vertices[vertexIndex++].set(screenX, topY);
+            vertices[vertexIndex++].set(screenX, bottomY);
+        }
     }
     
-    // Horizontal grid lines
-    for (int i = 0; i <= data.tickCountY; ++i) {
-        float y = data.bounds.bottom() - i * data.tickSpacingY;
-        float screenY = data.offsetY + data.bounds.height() * data.scaleY - 
-                       (y - data.bounds.bottom()) * data.scaleY;
-        
-        vertices[vertexIndex++].set(data.offsetX, screenY);
-        vertices[vertexIndex++].set(data.offsetX + data.bounds.width() * data.scaleX, screenY);
+    // Horizontal grid lines (at Y tick positions)
+    for (float y : data.yTickValues) {
+        float screenY = data.offsetY - y * data.scaleY;
+        if (screenY >= 0 && screenY <= height()) {
+            // Draw from left to right of visible area
+            float leftX = std::max(0.0f, static_cast<float>(data.offsetX + data.bounds.left() * data.scaleX));
+            float rightX = std::min(static_cast<float>(width()), static_cast<float>(data.offsetX + data.bounds.right() * data.scaleX));
+            
+            vertices[vertexIndex++].set(leftX, screenY);
+            vertices[vertexIndex++].set(rightX, screenY);
+        }
     }
+    
+    // Adjust geometry vertex count to actual used vertices
+    geometry->allocate(vertexIndex);
     
     QSGFlatColorMaterial *material = new QSGFlatColorMaterial;
     material->setColor(m_gridColor);
@@ -237,19 +272,26 @@ QSGGeometryNode* GraphRenderer::createAxisNode(const GraphData &data) const
     if (data.points.isEmpty()) return nullptr;
     
     QSGGeometry *geometry = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 4);
-    geometry->setLineWidth(2);
+    geometry->setLineWidth(3);
     geometry->setDrawingMode(QSGGeometry::DrawLines);
     
     QSGGeometry::Point2D *vertices = geometry->vertexDataAsPoint2D();
     
-    // X-axis
-    vertices[0].set(data.offsetX, data.offsetY + data.bounds.height() * data.scaleY);
-    vertices[1].set(data.offsetX + data.bounds.width() * data.scaleX, 
-                   data.offsetY + data.bounds.height() * data.scaleY);
+    // X-axis at Y=0 (horizontal line through origin)
+    float originY = data.offsetY - 0 * data.scaleY;  // Y=0 in world coordinates
+    float axisLeftX = std::max(0.0f, static_cast<float>(data.offsetX + data.bounds.left() * data.scaleX));
+    float axisRightX = std::min(static_cast<float>(width()), static_cast<float>(data.offsetX + data.bounds.right() * data.scaleX));
     
-    // Y-axis
-    vertices[2].set(data.offsetX, data.offsetY);
-    vertices[3].set(data.offsetX, data.offsetY + data.bounds.height() * data.scaleY);
+    vertices[0].set(axisLeftX, originY);
+    vertices[1].set(axisRightX, originY);
+    
+    // Y-axis at X=0 (vertical line through origin)
+    float originX = data.offsetX + 0 * data.scaleX;  // X=0 in world coordinates
+    float axisTopY = std::max(0.0f, static_cast<float>(data.offsetY - data.bounds.top() * data.scaleY));
+    float axisBottomY = std::min(static_cast<float>(height()), static_cast<float>(data.offsetY - data.bounds.bottom() * data.scaleY));
+    
+    vertices[2].set(originX, axisTopY);
+    vertices[3].set(originX, axisBottomY);
     
     QSGFlatColorMaterial *material = new QSGFlatColorMaterial;
     material->setColor(m_axisColor);
@@ -276,9 +318,9 @@ QSGGeometryNode* GraphRenderer::createGraphLineNode(const GraphData &data) const
     
     for (int i = 0; i < data.points.size(); ++i) {
         const QPointF &point = data.points[i];
-        float screenX = data.offsetX + (point.x() - data.bounds.left()) * data.scaleX;
-        float screenY = data.offsetY + data.bounds.height() * data.scaleY - 
-                       (point.y() - data.bounds.bottom()) * data.scaleY;
+        // New coordinate system: (0,0) at bottom-left, 1 unit = 20 pixels
+        float screenX = data.offsetX + point.x() * data.scaleX;
+        float screenY = data.offsetY - point.y() * data.scaleY;  // Flip Y: higher Y values go up
         vertices[i].set(screenX, screenY);
     }
     
@@ -313,9 +355,9 @@ QSGGeometryNode* GraphRenderer::createNodesNode(const GraphData &data) const
     float nodeRadius = std::max(3.0f, 6.0f * static_cast<float>(m_zoomLevel));
     
     for (const QPointF &point : data.points) {
-        float centerX = data.offsetX + (point.x() - data.bounds.left()) * data.scaleX;
-        float centerY = data.offsetY + data.bounds.height() * data.scaleY - 
-                       (point.y() - data.bounds.bottom()) * data.scaleY;
+        // New coordinate system: (0,0) at bottom-left, 1 unit = 20 pixels
+        float centerX = data.offsetX + point.x() * data.scaleX;
+        float centerY = data.offsetY - point.y() * data.scaleY;  // Flip Y: higher Y values go up
         
         // Create circle using triangles
         for (int i = 0; i < trianglesPerCircle; ++i) {
