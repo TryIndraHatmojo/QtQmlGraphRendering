@@ -104,6 +104,19 @@ ApplicationWindow {
                     }
 
                     Button {
+                        text: "Generate Nodes"
+                        Layout.preferredWidth: 120
+                        onClicked: generateNodesDialog.open()
+
+                        background: Rectangle {
+                            color: parent.pressed ? "#e0e0e0" : parent.hovered ? "#f0f0f0" : "#ffffff"
+                            border.color: "#ccc"
+                            border.width: 1
+                            radius: 4
+                        }
+                    }
+
+                    Button {
                         text: "Draw Graph"
                         Layout.fillWidth: true
                         highlighted: true
@@ -450,6 +463,106 @@ ApplicationWindow {
         }
     }
 
+    // Dialog untuk Generate Nodes
+    Dialog {
+        id: generateNodesDialog
+        width: 300
+        height: 200
+        anchors.centerIn: parent
+        title: "Generate Random Nodes"
+        modal: true
+
+        background: Rectangle {
+            color: "white"
+            border.color: "#ccc"
+            border.width: 1
+            radius: 8
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 16
+            spacing: 16
+
+            Label {
+                text: "How many nodes do you want to generate?"
+                font.pixelSize: 14
+                Layout.fillWidth: true
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Label {
+                    text: "Number of nodes:"
+                    font.pixelSize: 12
+                }
+
+                SpinBox {
+                    id: nodeCountSpinBox
+                    Layout.fillWidth: true
+                    from: 1
+                    to: 2147483647  // No practical limit - maximum 32-bit integer
+                    stepSize: 1000  // Increased step for faster large value adjustment
+                    value: 5000
+                    editable: true
+
+                    textFromValue: function(value, locale) {
+                        return Number(value).toLocaleString(locale, 'f', 0)
+                    }
+
+                    valueFromText: function(text, locale) {
+                        return Number.fromLocaleString(locale, text)
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Button {
+                    text: "Cancel"
+                    Layout.preferredWidth: 80
+                    onClicked: generateNodesDialog.close()
+
+                    background: Rectangle {
+                        color: parent.pressed ? "#e0e0e0" : parent.hovered ? "#f0f0f0" : "#ffffff"
+                        border.color: "#ccc"
+                        border.width: 1
+                        radius: 4
+                    }
+                }
+
+                Button {
+                    text: "OK"
+                    Layout.fillWidth: true
+                    highlighted: true
+                    onClicked: {
+                        generateRandomNodes(nodeCountSpinBox.value)
+                        generateNodesDialog.close()
+                    }
+
+                    background: Rectangle {
+                        color: parent.pressed ? "#1976d2" : parent.hovered ? "#2196f3" : "#1e88e5"
+                        border.color: "#1565c0"
+                        border.width: 1
+                        radius: 4
+                    }
+
+                    contentItem: Text {
+                        text: parent.text
+                        color: "white"
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
+            }
+        }
+    }
+
     // Parse input and create nodes
     function parseAndDrawNodes() {
         window.errorMessage = ""
@@ -486,6 +599,42 @@ ApplicationWindow {
         } catch (error) {
             window.errorMessage = error.message
             console.log("Parse error:", error.message)
+        }
+    }
+
+    // Generate random nodes function - No maximum limit
+    function generateRandomNodes(nodeCount) {
+        window.errorMessage = ""
+        var generatedText = ""
+        
+        try {
+            // Range untuk generate node random
+            var xMin = -100, xMax = 100
+            var yMin = 0, yMax = 200
+            
+            for (var i = 0; i < nodeCount; i++) {
+                var x = Math.random() * (xMax - xMin) + xMin
+                var y = Math.random() * (yMax - yMin) + yMin
+                
+                // Format dengan 2 decimal places
+                var xFormatted = x.toFixed(2)
+                var yFormatted = y.toFixed(2)
+                
+                generatedText += xFormatted + "," + yFormatted
+                
+                // Tambah newline kecuali untuk node terakhir
+                if (i < nodeCount - 1) {
+                    generatedText += "\n"
+                }
+            }
+            
+            // Set text ke textarea
+            inputArea.text = generatedText
+            console.log("Generated " + nodeCount + " random nodes")
+            
+        } catch (error) {
+            window.errorMessage = "Failed to generate nodes: " + error.message
+            console.log("Generate error:", error.message)
         }
     }
 }
