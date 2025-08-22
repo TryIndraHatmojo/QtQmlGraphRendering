@@ -19,6 +19,7 @@ qt_add_qml_module(appCreateGraphQSGGeometryNode
     VERSION 1.0
     QML_FILES
         Main.qml
+        TestMain.qml
 )
 
 # Qt for iOS sets MACOSX_BUNDLE_GUI_IDENTIFIER automatically since Qt 6.1.

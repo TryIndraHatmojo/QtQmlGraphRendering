@@ -23,6 +23,7 @@ GraphRenderer::GraphRenderer(QQuickItem *parent)
     , m_geometryChanged(false)
 {
     setFlag(ItemHasContents, true);
+    setAcceptedMouseButtons(Qt::LeftButton);
     m_tickFont.setPixelSize(m_tickLabelSize);
     m_tickFont.setFamily("Arial");
 }
@@ -118,6 +119,16 @@ GraphRenderer::GraphData GraphRenderer::calculateGraphData() const
     
     if (data.points.isEmpty()) {
         return data;
+    }
+    
+    // Create edges connecting consecutive nodes
+    for (int i = 0; i < data.points.size() - 1; ++i) {
+        Edge edge;
+        edge.startNodeIndex = i;
+        edge.endNodeIndex = i + 1;
+        edge.startPoint = data.points[i];
+        edge.endPoint = data.points[i + 1];
+        data.edges.append(edge);
     }
     
     // Calculate bounds for data
@@ -585,4 +596,127 @@ QSGNode* GraphRenderer::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     }
     
     return rootNode;
+}
+
+void GraphRenderer::mousePressEvent(QMouseEvent *event)
+{
+    if (event->button() == Qt::LeftButton) {
+        QPointF clickPos = event->position();
+        GraphData data = calculateGraphData();
+        
+        // Check for node clicks first (nodes have higher priority)
+        int clickedNodeIndex = findClickedNode(clickPos, data);
+        if (clickedNodeIndex != -1) {
+            QPointF nodeCoord = data.points[clickedNodeIndex];
+            qDebug() << "Node clicked at coordinates:" << nodeCoord.x() << "," << nodeCoord.y();
+            
+            // Emit signal for QML to handle popup
+            emit nodeClicked(nodeCoord.x(), nodeCoord.y());
+            return;
+        }
+        
+        // Check for edge clicks
+        int clickedEdgeIndex = findClickedEdge(clickPos, data);
+        if (clickedEdgeIndex != -1) {
+            const Edge &edge = data.edges[clickedEdgeIndex];
+            qDebug() << "Edge clicked - Start:" << edge.startPoint.x() << "," << edge.startPoint.y() 
+                     << "End:" << edge.endPoint.x() << "," << edge.endPoint.y();
+            
+            // Emit signal for QML to handle popup
+            emit edgeClicked(edge.startPoint.x(), edge.startPoint.y(), 
+                           edge.endPoint.x(), edge.endPoint.y());
+            return;
+        }
+        
+        qDebug() << "No node or edge clicked at position:" << clickPos.x() << "," << clickPos.y();
+    }
+    
+    QQuickItem::mousePressEvent(event);
+}
+
+bool GraphRenderer::isPointInNode(const QPointF &clickPos, const QPointF &nodePos, const GraphData &data) const
+{
+    QPointF screenNodePos = worldToScreen(nodePos, data);
+    float nodeRadius = std::max(3.0f, 6.0f * static_cast<float>(m_zoomLevel));
+    
+    float dx = clickPos.x() - screenNodePos.x();
+    float dy = clickPos.y() - screenNodePos.y();
+    float distance = std::sqrt(dx * dx + dy * dy);
+    
+    return distance <= nodeRadius;
+}
+
+bool GraphRenderer::isPointNearEdge(const QPointF &clickPos, const Edge &edge, const GraphData &data) const
+{
+    QPointF screenStart = worldToScreen(edge.startPoint, data);
+    QPointF screenEnd = worldToScreen(edge.endPoint, data);
+    
+    double distance = distancePointToLine(clickPos, screenStart, screenEnd);
+    
+    // Allow clicking within 8 pixels of the line
+    const double tolerance = 8.0;
+    return distance <= tolerance;
+}
+
+double GraphRenderer::distancePointToLine(const QPointF &point, const QPointF &lineStart, const QPointF &lineEnd) const
+{
+    // Calculate distance from point to line segment
+    double A = point.x() - lineStart.x();
+    double B = point.y() - lineStart.y();
+    double C = lineEnd.x() - lineStart.x();
+    double D = lineEnd.y() - lineStart.y();
+    
+    double dot = A * C + B * D;
+    double lenSq = C * C + D * D;
+    
+    if (lenSq == 0.0) {
+        // Line start and end are the same point
+        return std::sqrt(A * A + B * B);
+    }
+    
+    double param = dot / lenSq;
+    
+    double xx, yy;
+    
+    if (param < 0) {
+        xx = lineStart.x();
+        yy = lineStart.y();
+    } else if (param > 1) {
+        xx = lineEnd.x();
+        yy = lineEnd.y();
+    } else {
+        xx = lineStart.x() + param * C;
+        yy = lineStart.y() + param * D;
+    }
+    
+    double dx = point.x() - xx;
+    double dy = point.y() - yy;
+    return std::sqrt(dx * dx + dy * dy);
+}
+
+QPointF GraphRenderer::worldToScreen(const QPointF &worldPoint, const GraphData &data) const
+{
+    float screenX = data.offsetX + worldPoint.x() * data.scaleX;
+    float screenY = data.offsetY - worldPoint.y() * data.scaleY;
+    return QPointF(screenX, screenY);
+}
+
+int GraphRenderer::findClickedNode(const QPointF &clickPos, const GraphData &data) const
+{
+    for (int i = 0; i < data.points.size(); ++i) {
+        if (isPointInNode(clickPos, data.points[i], data)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int GraphRenderer::findClickedEdge(const QPointF &clickPos, const GraphData &data) const
+{
+    for (int i = 0; i < data.edges.size(); ++i) {
+        if (isPointNearEdge(clickPos, data.edges[i], data)) {
+            return i;
+        }
+    }
+    return -1;
 }

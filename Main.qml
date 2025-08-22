@@ -218,6 +218,19 @@ ApplicationWindow {
                         Component.onCompleted: {
                             console.log(parent)
                         }
+                        
+                        // Connect to click signals
+                        onNodeClicked: function(x, y) {
+                            clickInfoDialog.title = "Node Clicked"
+                            clickInfoDialog.message = "Node clicked at (" + x.toFixed(2) + ", " + y.toFixed(2) + ")"
+                            clickInfoDialog.open()
+                        }
+                        
+                        onEdgeClicked: function(startX, startY, endX, endY) {
+                            clickInfoDialog.title = "Edge Clicked"
+                            clickInfoDialog.message = "Edge clicked: Start(" + startX.toFixed(2) + ", " + startY.toFixed(2) + ") -> End(" + endX.toFixed(2) + ", " + endY.toFixed(2) + ")"
+                            clickInfoDialog.open()
+                        }
                     }
 
                     // Placeholder text when no nodes
@@ -304,6 +317,37 @@ ApplicationWindow {
         }
     }
 
+    // Dialog untuk menampilkan informasi klik
+    Dialog {
+        id: clickInfoDialog
+        width: 400
+        height: 150
+        anchors.centerIn: parent
+        modal: true
+        
+        property string message: ""
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 16
+            spacing: 16
+
+            Label {
+                text: clickInfoDialog.message
+                font.pixelSize: 14
+                Layout.fillWidth: true
+                wrapMode: Label.WordWrap
+            }
+
+            Button {
+                text: "OK"
+                Layout.preferredWidth: 80
+                Layout.alignment: Qt.AlignCenter
+                onClicked: clickInfoDialog.close()
+            }
+        }
+    }
+
     // Parse input and create nodes
     function parseAndDrawNodes() {
         window.errorMessage = ""
@@ -376,6 +420,80 @@ ApplicationWindow {
         } catch (error) {
             window.errorMessage = `Failed to generate nodes: ${error.message}`
             console.log("Generate error:", error.message)
+        }
+    }
+
+    // Simple popup for click notifications
+    Rectangle {
+        id: simplePopup
+        width: 400
+        height: 120
+        color: "#f0f0f0"
+        border.color: "#333"
+        border.width: 2
+        radius: 8
+        anchors.centerIn: parent
+        visible: false
+        z: 1000
+        
+        property string message: ""
+        
+        Text {
+            id: popupText
+            anchors.centerIn: parent
+            text: simplePopup.message
+            font.pixelSize: 14
+            color: "#333"
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            width: parent.width - 20
+        }
+        
+        Rectangle {
+            width: 60
+            height: 30
+            color: "#2196f3"
+            radius: 4
+            anchors.bottom: parent.bottom
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottomMargin: 10
+            
+            Text {
+                anchors.centerIn: parent
+                text: "OK"
+                color: "white"
+                font.pixelSize: 12
+            }
+            
+            MouseArea {
+                anchors.fill: parent
+                onClicked: simplePopup.visible = false
+            }
+        }
+        
+        Timer {
+            id: autoHideTimer
+            interval: 5000
+            onTriggered: simplePopup.visible = false
+        }
+        
+        function showMessage(msg) {
+            simplePopup.message = msg
+            simplePopup.visible = true
+            autoHideTimer.restart()
+        }
+    }
+
+    // Connections untuk handle click events dari GraphRenderer
+    Connections {
+        target: graphRenderer
+        
+        function onNodeClicked(x, y) {
+            simplePopup.showMessage("Node clicked at (" + x.toFixed(2) + ", " + y.toFixed(2) + ")")
+        }
+        
+        function onEdgeClicked(startX, startY, endX, endY) {
+            simplePopup.showMessage("Edge clicked:\nStart(" + startX.toFixed(2) + ", " + startY.toFixed(2) + ") -> End(" + endX.toFixed(2) + ", " + endY.toFixed(2) + ")")
         }
     }
 }

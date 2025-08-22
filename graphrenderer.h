@@ -8,7 +8,7 @@
 #include <QtQuick/QSGSimpleTextureNode>
 #include <QtGui/QFont>
 #include <QtGui/QFontMetrics>
-#include <QVariantList>
+#include <QtGui/QMouseEvent>
 
 class GraphRenderer : public QQuickItem
 {
@@ -51,6 +51,7 @@ public:
 
 protected:
     QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) override;
+    void mousePressEvent(QMouseEvent *event) override;
 
 signals:
     void nodesChanged();
@@ -61,10 +62,22 @@ signals:
     void tickLabelColorChanged();
     void tickLabelSizeChanged();
     void zoomLevelChanged();
+    
+    // Signals for click events
+    void nodeClicked(qreal x, qreal y);
+    void edgeClicked(qreal startX, qreal startY, qreal endX, qreal endY);
 
 private:
+    struct Edge {
+        int startNodeIndex;
+        int endNodeIndex;
+        QPointF startPoint;
+        QPointF endPoint;
+    };
+
     struct GraphData {
         QList<QPointF> points;
+        QList<Edge> edges;
         QRectF bounds;
         float scaleX, scaleY;
         float offsetX, offsetY;
@@ -84,6 +97,14 @@ private:
     QSGGeometryNode* createHighestNodeMarker(const GraphData &data) const;  // Method baru untuk node tertinggi
     QSGNode* createTickLabelsNode(const GraphData &data) const;
     QSGSimpleTextureNode* createTextNode(const QString &text, const QPointF &position, const QColor &color) const;
+    
+    // Utility methods for click detection
+    bool isPointInNode(const QPointF &clickPos, const QPointF &nodePos, const GraphData &data) const;
+    bool isPointNearEdge(const QPointF &clickPos, const Edge &edge, const GraphData &data) const;
+    double distancePointToLine(const QPointF &point, const QPointF &lineStart, const QPointF &lineEnd) const;
+    QPointF worldToScreen(const QPointF &worldPoint, const GraphData &data) const;
+    int findClickedNode(const QPointF &clickPos, const GraphData &data) const;
+    int findClickedEdge(const QPointF &clickPos, const GraphData &data) const;
     
     QVariantList m_nodes;
     QColor m_gridColor;
