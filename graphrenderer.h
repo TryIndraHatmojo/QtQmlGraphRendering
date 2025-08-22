@@ -81,6 +81,7 @@ private:
     QSGGeometryNode* createAxisNode(const GraphData &data) const;
     QSGGeometryNode* createGraphLineNode(const GraphData &data) const;
     QSGGeometryNode* createNodesNode(const GraphData &data) const;
+    QSGGeometryNode* createHighestNodeMarker(const GraphData &data) const;  // Method baru untuk node tertinggi
     QSGNode* createTickLabelsNode(const GraphData &data) const;
     QSGSimpleTextureNode* createTextNode(const QString &text, const QPointF &position, const QColor &color) const;
     

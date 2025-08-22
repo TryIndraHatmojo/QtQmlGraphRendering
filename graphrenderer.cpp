@@ -161,18 +161,25 @@ GraphRenderer::GraphData GraphRenderer::calculateGraphData() const
     // Center horizontally
     data.offsetX = (width() - graphWidth) / 2.0f - data.bounds.left() * data.scaleX;
     
-    // Position with (0,0) at bottom-left of the coordinate system
-    // Bottom margin + space for the coordinate system height
-    data.offsetY = height() - (height() - graphHeight) / 2.0f + data.bounds.bottom() * data.scaleY;
+    // 🔧 PERBAIKAN: Naikkan base sumbu Y agar lebih terlihat
+    // Position with (0,0) at bottom-left of the coordinate system + BASE OFFSET
+    const float Y_BASE_OFFSET = 450.0f; // Base offset untuk memastikan sumbu Y terlihat
+    data.offsetY = height() - Y_BASE_OFFSET + data.bounds.bottom() * data.scaleY;
     
-    // Calculate grid spacing based on scale
+    // 🔧 MODIFIKASI: Grid spacing dengan detail yang lebih baik
     float unitSpacing = 1.0f;
     
-    // Adjust grid density based on effective scale
-    if (data.scaleX < 15) {
-        unitSpacing = 5.0f; // 5 unit spacing when zoomed out
-    } else if (data.scaleX > 100) {
-        unitSpacing = 0.5f; // 0.5 unit spacing when zoomed in
+    // Adjust grid density based on effective scale - lebih granular
+    if (data.scaleX < 10) {
+        unitSpacing = 10.0f; // 10 unit spacing when very zoomed out
+    } else if (data.scaleX < 20) {
+        unitSpacing = 5.0f;  // 5 unit spacing when zoomed out
+    } else if (data.scaleX < 50) {
+        unitSpacing = 2.0f;  // 2 unit spacing for medium zoom
+    } else if (data.scaleX < 100) {
+        unitSpacing = 1.0f;  // 1 unit spacing for normal zoom
+    } else {
+        unitSpacing = 0.5f;  // 0.5 unit spacing when zoomed in
     }
     
     data.tickSpacingX = data.tickSpacingY = unitSpacing;
@@ -181,29 +188,31 @@ GraphRenderer::GraphData GraphRenderer::calculateGraphData() const
     data.tickCountX = static_cast<int>(std::ceil(data.bounds.width() / unitSpacing));
     data.tickCountY = static_cast<int>(std::ceil(data.bounds.height() / unitSpacing));
     
-    // Calculate tick values and positions
+    // 🔧 ENHANCED: Calculate tick values and positions dengan detail lebih
     data.xTickValues.clear();
     data.xTickPositions.clear();
     data.yTickValues.clear();
     data.yTickPositions.clear();
     
-    // X-axis ticks (including 0)
+    // X-axis ticks (including 0) - Enhanced positioning
     float startX = std::floor(data.bounds.left() / unitSpacing) * unitSpacing;
     for (float x = startX; x <= data.bounds.right() + unitSpacing; x += unitSpacing) {
         float screenX = data.offsetX + x * data.scaleX;
         if (screenX >= 0 && screenX <= width()) {
             data.xTickValues.append(x);
-            data.xTickPositions.append(QPointF(screenX, data.offsetY + 15));
+            // Position tick labels below X-axis
+            data.xTickPositions.append(QPointF(screenX, data.offsetY + 20));
         }
     }
     
-    // Y-axis ticks (including 0)
+    // 🔧 ENHANCED: Y-axis ticks dengan positioning yang lebih baik
     float startY = std::floor(data.bounds.bottom() / unitSpacing) * unitSpacing;
     for (float y = startY; y <= data.bounds.top() + unitSpacing; y += unitSpacing) {
         float screenY = data.offsetY - y * data.scaleY;
         if (screenY >= 0 && screenY <= height()) {
             data.yTickValues.append(y);
-            data.yTickPositions.append(QPointF(data.offsetX - 35, screenY));
+            // Position tick labels to the left of Y-axis dengan spacing optimal untuk readability
+            data.yTickPositions.append(QPointF(data.offsetX - 50, screenY + 4)); // +4 untuk center alignment yang lebih baik
         }
     }
     
@@ -214,8 +223,27 @@ QSGGeometryNode* GraphRenderer::createGridNode(const GraphData &data) const
 {
     if (data.points.isEmpty()) return nullptr;
     
-    // Calculate total number of grid lines (both from ticks)
-    int totalLines = data.xTickValues.size() + data.yTickValues.size();
+    // 🔧 ENHANCED: Grid lines dengan coverage yang lebih luas
+    // Count valid grid lines within bounds
+    int validXLines = 0, validYLines = 0;
+    
+    // Count valid X-axis grid lines (vertical lines)
+    for (float x : data.xTickValues) {
+        float screenX = data.offsetX + x * data.scaleX;
+        if (screenX >= 0 && screenX <= width()) {
+            validXLines++;
+        }
+    }
+    
+    // Count valid Y-axis grid lines (horizontal lines)  
+    for (float y : data.yTickValues) {
+        float screenY = data.offsetY - y * data.scaleY;
+        if (screenY >= 0 && screenY <= height()) {
+            validYLines++;
+        }
+    }
+    
+    int totalLines = validXLines + validYLines;
     if (totalLines == 0) return nullptr;
     
     QSGGeometry *geometry = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 
@@ -226,34 +254,39 @@ QSGGeometryNode* GraphRenderer::createGridNode(const GraphData &data) const
     QSGGeometry::Point2D *vertices = geometry->vertexDataAsPoint2D();
     int vertexIndex = 0;
     
-    // Vertical grid lines (at X tick positions)
+    // 🔧 ENHANCED: Vertical grid lines untuk sumbu X (X-axis grid) - Full height coverage
     for (float x : data.xTickValues) {
         float screenX = data.offsetX + x * data.scaleX;
         if (screenX >= 0 && screenX <= width()) {
-            // Draw from bottom to top of visible area
-            float topY = std::max(0.0f, static_cast<float>(data.offsetY - data.bounds.top() * data.scaleY));
-            float bottomY = std::min(static_cast<float>(height()), static_cast<float>(data.offsetY - data.bounds.bottom() * data.scaleY));
+            // Draw from top to bottom of widget untuk full coverage
+            float topY = 0.0f;
+            float bottomY = height();
             
             vertices[vertexIndex++].set(screenX, topY);
             vertices[vertexIndex++].set(screenX, bottomY);
         }
     }
     
-    // Horizontal grid lines (at Y tick positions)
+    // 🔧 ENHANCED: Horizontal grid lines untuk sumbu Y (Y-axis grid) - Full width coverage  
     for (float y : data.yTickValues) {
         float screenY = data.offsetY - y * data.scaleY;
         if (screenY >= 0 && screenY <= height()) {
-            // Draw from left to right of visible area
-            float leftX = std::max(0.0f, static_cast<float>(data.offsetX + data.bounds.left() * data.scaleX));
-            float rightX = std::min(static_cast<float>(width()), static_cast<float>(data.offsetX + data.bounds.right() * data.scaleX));
+            // Draw from left to right of widget untuk full coverage
+            float leftX = 0.0f;
+            float rightX = width();
             
             vertices[vertexIndex++].set(leftX, screenY);
             vertices[vertexIndex++].set(rightX, screenY);
         }
     }
     
-    // Adjust geometry vertex count to actual used vertices
-    geometry->allocate(vertexIndex);
+    // Final geometry allocation with exact vertex count
+    if (vertexIndex > 0) {
+        geometry->allocate(vertexIndex);
+    } else {
+        delete geometry;
+        return nullptr;
+    }
     
     QSGFlatColorMaterial *material = new QSGFlatColorMaterial;
     material->setColor(m_gridColor);
@@ -271,27 +304,55 @@ QSGGeometryNode* GraphRenderer::createAxisNode(const GraphData &data) const
 {
     if (data.points.isEmpty()) return nullptr;
     
-    QSGGeometry *geometry = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 4);
-    geometry->setLineWidth(3);
+    // 🔧 ENHANCED: Calculate total lines needed untuk axis + tick marks
+    int totalAxisLines = 2; // Main X and Y axis
+    int totalTickMarks = data.xTickValues.size() + data.yTickValues.size(); // Tick marks on both axes
+    int totalLines = totalAxisLines + totalTickMarks;
+    
+    QSGGeometry *geometry = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), totalLines * 2);
+    geometry->setLineWidth(2); // Slightly thicker for better visibility
     geometry->setDrawingMode(QSGGeometry::DrawLines);
     
     QSGGeometry::Point2D *vertices = geometry->vertexDataAsPoint2D();
+    int vertexIndex = 0;
     
-    // X-axis at Y=0 (horizontal line through origin)
+    // 🔧 MAIN AXES: X-axis at Y=0 (horizontal line through origin)
     float originY = data.offsetY - 0 * data.scaleY;  // Y=0 in world coordinates
-    float axisLeftX = std::max(0.0f, static_cast<float>(data.offsetX + data.bounds.left() * data.scaleX));
-    float axisRightX = std::min(static_cast<float>(width()), static_cast<float>(data.offsetX + data.bounds.right() * data.scaleX));
+    float axisLeftX = 0.0f; // Full width coverage
+    float axisRightX = width();
     
-    vertices[0].set(axisLeftX, originY);
-    vertices[1].set(axisRightX, originY);
+    vertices[vertexIndex++].set(axisLeftX, originY);
+    vertices[vertexIndex++].set(axisRightX, originY);
     
-    // Y-axis at X=0 (vertical line through origin)
+    // 🔧 MAIN AXES: Y-axis at X=0 (vertical line through origin)
     float originX = data.offsetX + 0 * data.scaleX;  // X=0 in world coordinates
-    float axisTopY = std::max(0.0f, static_cast<float>(data.offsetY - data.bounds.top() * data.scaleY));
-    float axisBottomY = std::min(static_cast<float>(height()), static_cast<float>(data.offsetY - data.bounds.bottom() * data.scaleY));
+    float axisTopY = 0.0f; // Full height coverage
+    float axisBottomY = height();
     
-    vertices[2].set(originX, axisTopY);
-    vertices[3].set(originX, axisBottomY);
+    vertices[vertexIndex++].set(originX, axisTopY);
+    vertices[vertexIndex++].set(originX, axisBottomY);
+    
+    // 🔧 TICK MARKS: X-axis tick marks (vertical lines on X-axis)
+    const float TICK_SIZE = 8.0f;
+    for (float x : data.xTickValues) {
+        float screenX = data.offsetX + x * data.scaleX;
+        if (screenX >= 0 && screenX <= width()) {
+            vertices[vertexIndex++].set(screenX, originY - TICK_SIZE/2);
+            vertices[vertexIndex++].set(screenX, originY + TICK_SIZE/2);
+        }
+    }
+    
+    // 🔧 TICK MARKS: Y-axis tick marks (horizontal lines on Y-axis) 
+    for (float y : data.yTickValues) {
+        float screenY = data.offsetY - y * data.scaleY;
+        if (screenY >= 0 && screenY <= height()) {
+            vertices[vertexIndex++].set(originX - TICK_SIZE/2, screenY);
+            vertices[vertexIndex++].set(originX + TICK_SIZE/2, screenY);
+        }
+    }
+    
+    // Adjust geometry to actual vertex count
+    geometry->allocate(vertexIndex);
     
     QSGFlatColorMaterial *material = new QSGFlatColorMaterial;
     material->setColor(m_axisColor);
@@ -430,18 +491,49 @@ QSGNode* GraphRenderer::createTickLabelsNode(const GraphData &data) const
     
     QSGNode *labelsNode = new QSGNode;
     
-    // X-axis tick labels
+    // 🔧 ENHANCED: X-axis tick labels dengan formatting yang lebih baik
     for (int i = 0; i < data.xTickValues.size(); ++i) {
-        QString text = QString::number(data.xTickValues[i], 'f', 1);
+        float value = data.xTickValues[i];
+        QString text;
+        
+        // Smart formatting berdasarkan nilai
+        if (qAbs(value) < 0.001f) {
+            text = "0"; // Display zero tanpa decimal
+        } else if (qAbs(value) >= 1000.0f) {
+            text = QString::number(value, 'f', 0); // No decimal untuk nilai besar
+        } else if (qAbs(value) >= 10.0f) {
+            text = QString::number(value, 'f', 1); // 1 decimal untuk nilai sedang
+        } else {
+            text = QString::number(value, 'f', 2); // 2 decimal untuk nilai kecil
+        }
+        
         QSGSimpleTextureNode *textNode = createTextNode(text, data.xTickPositions[i], m_tickLabelColor);
         if (textNode) {
             labelsNode->appendChildNode(textNode);
         }
     }
     
-    // Y-axis tick labels
+    // 🔧 ENHANCED: Y-axis tick labels dengan formatting yang lebih baik
+    // 🔧 ENHANCED: Y-axis tick labels dengan formatting optimal untuk readability
     for (int i = 0; i < data.yTickValues.size(); ++i) {
-        QString text = QString::number(data.yTickValues[i], 'f', 1);
+        float value = data.yTickValues[i];
+        QString text;
+        
+        // Smart formatting untuk Y-axis dengan enhanced precision control
+        if (qAbs(value) < 0.001f) {
+            text = "0"; // Display zero tanpa decimal
+        } else if (qAbs(value) >= 1000.0f) {
+            text = QString::number(value, 'f', 0); // No decimal untuk nilai besar (≥1000)
+        } else if (qAbs(value) >= 100.0f) {
+            text = QString::number(value, 'f', 0); // No decimal untuk nilai ≥100
+        } else if (qAbs(value) >= 10.0f) {
+            text = QString::number(value, 'f', 1); // 1 decimal untuk nilai 10-99.9
+        } else if (qAbs(value) >= 1.0f) {
+            text = QString::number(value, 'f', 1); // 1 decimal untuk nilai 1-9.9  
+        } else {
+            text = QString::number(value, 'f', 2); // 2 decimal untuk nilai <1
+        }
+        
         QSGSimpleTextureNode *textNode = createTextNode(text, data.yTickPositions[i], m_tickLabelColor);
         if (textNode) {
             labelsNode->appendChildNode(textNode);
