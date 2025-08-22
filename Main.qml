@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs
 import GraphRenderer 1.0
 
 ApplicationWindow {
@@ -55,7 +56,7 @@ ApplicationWindow {
                     TextArea {
                         id: inputArea
                         placeholderText: "Example:\n0,0\n10,20\n20,40\n30,60"
-                        text: "0,0\n10,20\n20,40\n30,60\n40,80"
+                        text: "0,5\n10,10\n20,15\n30,20\n40,25\n5,0\n15,5\n25,10\n35,15"
                         wrapMode: TextArea.Wrap
                         selectByMouse: true
                         font.family: "Courier New"
@@ -88,7 +89,7 @@ ApplicationWindow {
 
                     Button {
                         text: "Clear"
-                        Layout.preferredWidth: 80
+                        Layout.preferredWidth: 60
                         onClicked: {
                             inputArea.text = ""
                             window.errorMessage = ""
@@ -100,6 +101,28 @@ ApplicationWindow {
                             border.color: "#ccc"
                             border.width: 1
                             radius: 4
+                        }
+                    }
+
+                    Button {
+                        text: "Generate Nodes"
+                        Layout.preferredWidth: 110
+                        onClicked: generateDialog.open()
+
+                        background: Rectangle {
+                            color: parent.pressed ? "#4caf50" : parent.hovered ? "#66bb6a" : "#5bb75b"
+                            border.color: "#388e3c"
+                            border.width: 1
+                            radius: 4
+                        }
+
+                        contentItem: Text {
+                            text: parent.text
+                            color: "white"
+                            font.bold: true
+                            font.pixelSize: 11
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
                         }
                     }
 
@@ -176,6 +199,91 @@ ApplicationWindow {
                         nodeColor: "#ff5722"
                         tickLabelColor: "#666666"
                         tickLabelSize: 10
+                        yAxisBase: 0  // 🔧 FIXED: Use 0 untuk proper centering dan display
+                        
+                        // 🔧 ZOOM: Default zoom properties
+                        zoomFactor: 1.0
+                        panOffset: Qt.point(0, 0)
+                        
+                        // 🔧 FORCE INITIAL RENDERING: Ensure proper initialization
+                        Component.onCompleted: {
+                            // Force initial update after component is fully loaded
+                            Qt.callLater(() => {
+                                update()
+                            })
+                        }
+                        
+                        // 🔧 RESPONSIVE: Force update on size changes
+                        onWidthChanged: Qt.callLater(() => update())
+                        onHeightChanged: Qt.callLater(() => update())
+                    }
+                    
+                    // 🔧 ZOOM: Zoom Controls Overlay
+                    Rectangle {
+                        anchors.top: parent.top
+                        anchors.right: parent.right
+                        anchors.margins: 12
+                        width: 120
+                        height: 90
+                        color: "white"
+                        border.color: "#ccc"
+                        border.width: 1
+                        radius: 6
+                        opacity: 0.9
+                        
+                        Column {
+                            anchors.centerIn: parent
+                            spacing: 6
+                            
+                            Text {
+                                text: "Zoom Controls"
+                                font.pixelSize: 10
+                                font.bold: true
+                                color: "#333"
+                                anchors.horizontalCenter: parent.horizontalCenter
+                            }
+                            
+                            Row {
+                                spacing: 4
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                
+                                Button {
+                                    text: "+"
+                                    width: 24
+                                    height: 24
+                                    font.pixelSize: 12
+                                    font.bold: true
+                                    onClicked: graphRenderer.zoomFactor = Math.min(10.0, graphRenderer.zoomFactor + 0.2)
+                                }
+                                
+                                Button {
+                                    text: "−"
+                                    width: 24
+                                    height: 24
+                                    font.pixelSize: 12
+                                    font.bold: true
+                                    onClicked: graphRenderer.zoomFactor = Math.max(0.1, graphRenderer.zoomFactor - 0.2)
+                                }
+                                
+                                Button {
+                                    text: "Reset"
+                                    width: 40
+                                    height: 24
+                                    font.pixelSize: 9
+                                    onClicked: {
+                                        graphRenderer.zoomFactor = 1.0
+                                        graphRenderer.panOffset = Qt.point(0, 0)
+                                    }
+                                }
+                            }
+                            
+                            Text {
+                                text: `Zoom: ${(graphRenderer.zoomFactor * 100).toFixed(0)}%`
+                                font.pixelSize: 9
+                                color: "#666"
+                                anchors.horizontalCenter: parent.horizontalCenter
+                            }
+                        }
                     }
 
                     // Placeholder text when no nodes
@@ -188,6 +296,68 @@ ApplicationWindow {
                     }
                 }
             }
+        }
+    }
+
+    // Generate Nodes Dialog
+    Dialog {
+        id: generateDialog
+        title: "Generate Nodes"
+        width: 300
+        height: 200
+        anchors.centerIn: parent
+        modal: true
+        standardButtons: Dialog.Ok | Dialog.Cancel
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 16
+
+            Label {
+                text: "How many nodes do you want to generate?"
+                Layout.fillWidth: true
+                font.pixelSize: 12
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Label {
+                    text: "Number of nodes:"
+                    font.pixelSize: 11
+                }
+
+                SpinBox {
+                    id: nodeCountSpinBox
+                    Layout.fillWidth: true
+                    from: 1
+                    to: 2147483647  // Maximum int value (no limit)
+                    value: 5000
+                    stepSize: 100
+                    editable: true
+
+                    textFromValue: function(value, locale) {
+                        return Number(value).toLocaleString(locale, 'f', 0)
+                    }
+
+                    valueFromText: function(text, locale) {
+                        return Number.fromLocaleString(locale, text)
+                    }
+                }
+            }
+
+            Label {
+                text: "Nodes will be generated with random coordinates"
+                Layout.fillWidth: true
+                font.pixelSize: 10
+                color: "#666"
+                wrapMode: Label.WordWrap
+            }
+        }
+
+        onAccepted: {
+            generateRandomNodes(nodeCountSpinBox.value)
         }
     }
 
@@ -227,6 +397,37 @@ ApplicationWindow {
         } catch (error) {
             window.errorMessage = error.message
             console.log("Parse error:", error.message)
+        }
+    }
+
+    // Generate random nodes function
+    function generateRandomNodes(count) {
+        window.errorMessage = ""
+        let generatedText = ""
+        
+        try {
+            // Generate random nodes
+            for (let i = 0; i < count; i++) {
+                // Generate random coordinates in range -100 to 100
+                let x = Math.floor(Math.random() * 201) - 100  // -100 to 100
+                let y = Math.floor(Math.random() * 201) - 100  // -100 to 100
+                
+                generatedText += x + "," + y
+                if (i < count - 1) {
+                    generatedText += "\n"
+                }
+            }
+            
+            // Set the generated text to input area
+            inputArea.text = generatedText
+            
+            // Show success message temporarily
+            window.errorMessage = ""
+            console.log(`Successfully generated ${count} nodes`)
+            
+        } catch (error) {
+            window.errorMessage = "Error generating nodes: " + error.message
+            console.log("Generate error:", error.message)
         }
     }
 }

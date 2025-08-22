@@ -5,6 +5,8 @@
 #include <QtGui/QPainter>
 #include <QtGui/QPixmap>
 #include <QtCore/QDebug>
+#include <QtGui/QWheelEvent>
+#include <QtGui/QMouseEvent>
 #include <cmath>
 
 GraphRenderer::GraphRenderer(QQuickItem *parent)
@@ -15,11 +17,35 @@ GraphRenderer::GraphRenderer(QQuickItem *parent)
     , m_nodeColor("#ff5722")
     , m_tickLabelColor("#666666")
     , m_tickLabelSize(10)
+    , m_yAxisBase(0.0f)  //  DEFAULT: Y-axis base default to 0
+    , m_zoomFactor(1.0f)  // 🔧 ZOOM: Default zoom factor
+    , m_panOffset(0, 0)   // 🔧 ZOOM: Default pan offset
+    , m_isPanning(false)  // 🔧 ZOOM: Panning state
     , m_geometryChanged(false)
 {
     setFlag(ItemHasContents, true);
+    setAcceptedMouseButtons(Qt::LeftButton | Qt::RightButton);
+    setFlag(ItemAcceptsInputMethod, true);
+    
     m_tickFont.setPixelSize(m_tickLabelSize);
     m_tickFont.setFamily("Arial");
+    
+    //  FORCE INITIAL RENDERING: Connect geometry change signals
+    connect(this, &QQuickItem::widthChanged, this, [this]() {
+        m_geometryChanged = true;
+        update();
+    });
+    
+    connect(this, &QQuickItem::heightChanged, this, [this]() {
+        m_geometryChanged = true;
+        update();
+    });
+    
+    //  INITIAL RENDERING: Force update saat component completed
+    QMetaObject::invokeMethod(this, [this]() {
+        m_geometryChanged = true;
+        update();
+    }, Qt::QueuedConnection);
 }
 
 void GraphRenderer::setNodes(const QVariantList &nodes)
@@ -87,6 +113,38 @@ void GraphRenderer::setTickLabelSize(int size)
     }
 }
 
+void GraphRenderer::setYAxisBase(float base)
+{
+    if (qAbs(m_yAxisBase - base) > 0.001f) {  // Float comparison with tolerance
+        m_yAxisBase = base;
+        emit yAxisBaseChanged();
+        update();
+    }
+}
+
+// 🔧 ZOOM: Zoom factor setter
+void GraphRenderer::setZoomFactor(float factor)
+{
+    // Clamp zoom factor between 0.1x and 10x
+    factor = qBound(0.1f, factor, 10.0f);
+    
+    if (qAbs(m_zoomFactor - factor) > 0.001f) {
+        m_zoomFactor = factor;
+        emit zoomFactorChanged();
+        update();
+    }
+}
+
+// 🔧 ZOOM: Pan offset setter
+void GraphRenderer::setPanOffset(const QPointF &offset)
+{
+    if (m_panOffset != offset) {
+        m_panOffset = offset;
+        emit panOffsetChanged();
+        update();
+    }
+}
+
 GraphRenderer::GraphData GraphRenderer::calculateGraphData() const
 {
     GraphData data;
@@ -128,6 +186,34 @@ GraphRenderer::GraphData GraphRenderer::calculateGraphData() const
                         (maxX - minX) + 2 * padX, 
                         (maxY - minY) + 2 * padY);
     
+    // 🔧 ZOOM: Store original bounds for zoom/pan calculations
+    // Note: Using const_cast untuk modify m_originalBounds dari const method
+    if (m_originalBounds.isEmpty()) {
+        const_cast<GraphRenderer*>(this)->m_originalBounds = data.bounds;
+    }
+    
+    // 🔧 ZOOM: Apply zoom and pan transformations
+    QRectF viewBounds = data.bounds;
+    
+    if (m_zoomFactor != 1.0f || !m_panOffset.isNull()) {
+        // Calculate zoomed bounds
+        float zoomedWidth = m_originalBounds.width() / m_zoomFactor;
+        float zoomedHeight = m_originalBounds.height() / m_zoomFactor;
+        
+        // Apply pan offset (in data coordinates)
+        float centerX = m_originalBounds.center().x() + m_panOffset.x();
+        float centerY = m_originalBounds.center().y() + m_panOffset.y();
+        
+        viewBounds = QRectF(centerX - zoomedWidth/2, centerY - zoomedHeight/2,
+                           zoomedWidth, zoomedHeight);
+    }
+    
+    // Use view bounds for rendering calculations
+    data.bounds = viewBounds;
+    data.zoomFactor = m_zoomFactor;
+    data.panOffset = m_panOffset;
+    data.viewBounds = viewBounds;
+    
     // Calculate scale and offset for rendering
     float margin = 50.0f;
     float availableWidth = width() - 2 * margin;
@@ -136,34 +222,57 @@ GraphRenderer::GraphData GraphRenderer::calculateGraphData() const
     data.scaleX = availableWidth / data.bounds.width();
     data.scaleY = availableHeight / data.bounds.height();
     
-    // Use uniform scale to maintain aspect ratio
+    //  FIXED: Use uniform scale untuk maintain aspect ratio, tapi center properly
     float scale = std::min(data.scaleX, data.scaleY);
     data.scaleX = data.scaleY = scale;
     
-    // Center the graph
-    data.offsetX = margin + (availableWidth - data.bounds.width() * scale) / 2.0f;
-    data.offsetY = margin + (availableHeight - data.bounds.height() * scale) / 2.0f;
+    //  FIXED: Calculate actual used space setelah uniform scaling
+    float usedWidth = data.bounds.width() * scale;
+    float usedHeight = data.bounds.height() * scale;
     
-    // Calculate tick spacing
+    //  FIXED: Center the graph dalam available space
+    float extraWidth = availableWidth - usedWidth;
+    float extraHeight = availableHeight - usedHeight;
+    
+    data.offsetX = margin + extraWidth / 2.0f;
+    
+    //  FIXED: Calculate offsetY untuk center graph properly
+    // Screen coordinate: Y=0 di top, mathematical: Y=0 di bottom
+    // Center graph dalam available height
+    data.offsetY = margin + extraHeight / 2.0f + usedHeight;
+    
+    //  IMPROVED TICK CALCULATION: Calculate dari actual data range bukan bounds dengan padding
     data.tickCountX = 10;
     data.tickCountY = 8;
-    data.tickSpacingX = data.bounds.width() / data.tickCountX;
-    data.tickSpacingY = data.bounds.height() / data.tickCountY;
     
-    // Calculate tick values and positions
+    //  FIX CORE ISSUE: Use original data range tanpa padding untuk tick calculation
+    float dataRangeX = maxX - minX;
+    float dataRangeY = maxY - minY;
+    
+    // Handle zero range case
+    if (dataRangeX == 0) dataRangeX = 1.0f;
+    if (dataRangeY == 0) dataRangeY = 1.0f;
+    
+    data.tickSpacingX = dataRangeX / data.tickCountX;
+    data.tickSpacingY = dataRangeY / data.tickCountY;
+    
+    //  CORRECTED TICK VALUES: Generate ticks dari actual data min, bukan bounds
     for (int i = 0; i <= data.tickCountX; ++i) {
-        float value = data.bounds.left() + i * data.tickSpacingX;
+        float value = minX + i * data.tickSpacingX;
         float screenX = data.offsetX + (value - data.bounds.left()) * data.scaleX;
         data.xTickValues.append(value);
-        data.xTickPositions.append(QPointF(screenX, data.offsetY + data.bounds.height() * data.scaleY + 15));
+        //  FIXED: X tick labels di bawah graph area (bottom edge + spacing)
+        float xAxisY = data.offsetY - ((m_yAxisBase - data.bounds.bottom()) * data.scaleY);
+        data.xTickPositions.append(QPointF(screenX, xAxisY + 15));
     }
     
     for (int i = 0; i <= data.tickCountY; ++i) {
-        float value = data.bounds.bottom() + i * data.tickSpacingY;
-        float screenY = data.offsetY + data.bounds.height() * data.scaleY - 
-                       (value - data.bounds.bottom()) * data.scaleY;
+        float value = minY + i * data.tickSpacingY;
+        //  FIXED: Y coordinates conversion dari mathematical ke screen coordinates
+        float screenY = data.offsetY - ((value - data.bounds.bottom()) * data.scaleY);
         data.yTickValues.append(value);
-        data.yTickPositions.append(QPointF(data.offsetX - 30, screenY));
+        //  COORDINATE SYSTEM: Y tick labels di kiri axis
+        data.yTickPositions.append(QPointF(data.offsetX - 40, screenY));
     }
     
     return data;
@@ -173,10 +282,12 @@ QSGGeometryNode* GraphRenderer::createGridNode(const GraphData &data) const
 {
     if (data.points.isEmpty()) return nullptr;
     
-    // Calculate number of grid lines
-    int verticalLines = data.tickCountX + 1;
-    int horizontalLines = data.tickCountY + 1;
+    //  ENHANCED: Grid lines untuk setiap tick position (1 grid per tick)
+    int verticalLines = data.xTickValues.size();    // Grid di setiap X tick
+    int horizontalLines = data.yTickValues.size();  // Grid di setiap Y tick  
     int totalLines = verticalLines + horizontalLines;
+    
+    if (totalLines == 0) return nullptr;
     
     QSGGeometry *geometry = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 
                                            totalLines * 2);
@@ -186,21 +297,23 @@ QSGGeometryNode* GraphRenderer::createGridNode(const GraphData &data) const
     QSGGeometry::Point2D *vertices = geometry->vertexDataAsPoint2D();
     int vertexIndex = 0;
     
-    // Vertical grid lines
-    for (int i = 0; i <= data.tickCountX; ++i) {
-        float x = data.bounds.left() + i * data.tickSpacingX;
-        float screenX = data.offsetX + (x - data.bounds.left()) * data.scaleX;
+    //  ENHANCED: Vertical grid lines di setiap X tick position
+    for (float value : data.xTickValues) {
+        float screenX = data.offsetX + (value - data.bounds.left()) * data.scaleX;
         
-        vertices[vertexIndex++].set(screenX, data.offsetY);
-        vertices[vertexIndex++].set(screenX, data.offsetY + data.bounds.height() * data.scaleY);
+        //  FIXED: Grid line dari graph top hingga bottom (full data range)
+        float bottomY = data.offsetY - ((data.bounds.bottom() - data.bounds.bottom()) * data.scaleY);  // Graph bottom
+        float topY = data.offsetY - ((data.bounds.top() - data.bounds.bottom()) * data.scaleY);        // Graph top
+        vertices[vertexIndex++].set(screenX, bottomY);
+        vertices[vertexIndex++].set(screenX, topY);
     }
     
-    // Horizontal grid lines
-    for (int i = 0; i <= data.tickCountY; ++i) {
-        float y = data.bounds.bottom() - i * data.tickSpacingY;
-        float screenY = data.offsetY + data.bounds.height() * data.scaleY - 
-                       (y - data.bounds.bottom()) * data.scaleY;
+    //  ENHANCED: Horizontal grid lines di setiap Y tick position
+    for (float value : data.yTickValues) {
+        //  FIXED: Y coordinates conversion dari mathematical ke screen coordinates
+        float screenY = data.offsetY - ((value - data.bounds.bottom()) * data.scaleY);
         
+        // Grid line dari left hingga right graph area
         vertices[vertexIndex++].set(data.offsetX, screenY);
         vertices[vertexIndex++].set(data.offsetX + data.bounds.width() * data.scaleX, screenY);
     }
@@ -221,20 +334,51 @@ QSGGeometryNode* GraphRenderer::createAxisNode(const GraphData &data) const
 {
     if (data.points.isEmpty()) return nullptr;
     
-    QSGGeometry *geometry = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 4);
+    //  ENHANCED: Axis lines dengan tick marks
+    const float TICK_SIZE = 8.0f;
+    int xTickCount = data.xTickValues.size();
+    int yTickCount = data.yTickValues.size();
+    
+    // Calculate vertices: 2 axis lines + tick marks
+    int totalVertices = 4 + (xTickCount * 2) + (yTickCount * 2);
+    
+    QSGGeometry *geometry = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), totalVertices);
     geometry->setLineWidth(2);
     geometry->setDrawingMode(QSGGeometry::DrawLines);
     
     QSGGeometry::Point2D *vertices = geometry->vertexDataAsPoint2D();
+    int vertexIndex = 0;
     
-    // X-axis
-    vertices[0].set(data.offsetX, data.offsetY + data.bounds.height() * data.scaleY);
-    vertices[1].set(data.offsetX + data.bounds.width() * data.scaleX, 
-                   data.offsetY + data.bounds.height() * data.scaleY);
+    //  FIXED: Main X-axis line di yAxisBase position (screen coordinate)
+    float xAxisY = data.offsetY - ((m_yAxisBase - data.bounds.bottom()) * data.scaleY);
+    vertices[vertexIndex++].set(data.offsetX, xAxisY);
+    vertices[vertexIndex++].set(data.offsetX + data.bounds.width() * data.scaleX, xAxisY);
     
-    // Y-axis
-    vertices[2].set(data.offsetX, data.offsetY);
-    vertices[3].set(data.offsetX, data.offsetY + data.bounds.height() * data.scaleY);
+    //  FIXED: Main Y-axis line covering full data range
+    float bottomY = data.offsetY - ((data.bounds.bottom() - data.bounds.bottom()) * data.scaleY);  // Graph bottom
+    float topY = data.offsetY - ((data.bounds.top() - data.bounds.bottom()) * data.scaleY);        // Graph top
+    vertices[vertexIndex++].set(data.offsetX, bottomY);
+    vertices[vertexIndex++].set(data.offsetX, topY);
+    
+    //  COORDINATE SYSTEM: X-axis tick marks
+    for (float value : data.xTickValues) {
+        float screenX = data.offsetX + (value - data.bounds.left()) * data.scaleX;
+        
+        // Tick mark vertikal pada X-axis (yAxisBase position)
+        float tickXAxisY = data.offsetY - ((m_yAxisBase - data.bounds.bottom()) * data.scaleY);
+        vertices[vertexIndex++].set(screenX, tickXAxisY - TICK_SIZE/2);
+        vertices[vertexIndex++].set(screenX, tickXAxisY + TICK_SIZE/2);
+    }
+    
+    //  FIXED: Y-axis tick marks dengan proper coordinate conversion
+    for (float value : data.yTickValues) {
+        //  FIXED: Y coordinates conversion dari mathematical ke screen coordinates
+        float screenY = data.offsetY - ((value - data.bounds.bottom()) * data.scaleY);
+        
+        // Tick mark horizontal pada Y-axis (di left)
+        vertices[vertexIndex++].set(data.offsetX - TICK_SIZE/2, screenY);
+        vertices[vertexIndex++].set(data.offsetX + TICK_SIZE/2, screenY);
+    }
     
     QSGFlatColorMaterial *material = new QSGFlatColorMaterial;
     material->setColor(m_axisColor);
@@ -262,8 +406,8 @@ QSGGeometryNode* GraphRenderer::createGraphLineNode(const GraphData &data) const
     for (int i = 0; i < data.points.size(); ++i) {
         const QPointF &point = data.points[i];
         float screenX = data.offsetX + (point.x() - data.bounds.left()) * data.scaleX;
-        float screenY = data.offsetY + data.bounds.height() * data.scaleY - 
-                       (point.y() - data.bounds.bottom()) * data.scaleY;
+        //  FIXED: Y coordinates conversion dari mathematical ke screen coordinates
+        float screenY = data.offsetY - ((point.y() - data.bounds.bottom()) * data.scaleY);
         vertices[i].set(screenX, screenY);
     }
     
@@ -299,8 +443,8 @@ QSGGeometryNode* GraphRenderer::createNodesNode(const GraphData &data) const
     
     for (const QPointF &point : data.points) {
         float centerX = data.offsetX + (point.x() - data.bounds.left()) * data.scaleX;
-        float centerY = data.offsetY + data.bounds.height() * data.scaleY - 
-                       (point.y() - data.bounds.bottom()) * data.scaleY;
+        //  FIXED: Y coordinates conversion dari mathematical ke screen coordinates
+        float centerY = data.offsetY - ((point.y() - data.bounds.bottom()) * data.scaleY);
         
         // Create circle using triangles
         for (int i = 0; i < trianglesPerCircle; ++i) {
@@ -368,18 +512,48 @@ QSGNode* GraphRenderer::createTickLabelsNode(const GraphData &data) const
     
     QSGNode *labelsNode = new QSGNode;
     
-    // X-axis tick labels
+    //  ENHANCED: X-axis tick labels dengan formatting yang lebih baik
     for (int i = 0; i < data.xTickValues.size(); ++i) {
-        QString text = QString::number(data.xTickValues[i], 'f', 1);
+        float value = data.xTickValues[i];
+        QString text;
+        
+        // Smart formatting berdasarkan nilai
+        if (qAbs(value) < 0.001f) {
+            text = "0"; // Display zero tanpa decimal
+        } else if (qAbs(value) >= 1000.0f) {
+            text = QString::number(value, 'f', 0); // No decimal untuk nilai besar
+        } else if (qAbs(value) >= 10.0f) {
+            text = QString::number(value, 'f', 1); // 1 decimal untuk nilai sedang
+        } else {
+            text = QString::number(value, 'f', 2); // 2 decimal untuk nilai kecil
+        }
+        
         QSGSimpleTextureNode *textNode = createTextNode(text, data.xTickPositions[i], m_tickLabelColor);
         if (textNode) {
             labelsNode->appendChildNode(textNode);
         }
     }
     
-    // Y-axis tick labels
+    //  ENHANCED: Y-axis tick labels dengan formatting yang lebih baik
     for (int i = 0; i < data.yTickValues.size(); ++i) {
-        QString text = QString::number(data.yTickValues[i], 'f', 1);
+        float value = data.yTickValues[i];
+        QString text;
+        
+        // Smart formatting untuk Y-axis dengan enhanced precision control
+        if (qAbs(value) < 0.001f) {
+            text = "0"; // Display zero tanpa decimal
+        } else if (qAbs(value) >= 1000.0f) {
+            text = QString::number(value, 'f', 0); // No decimal untuk nilai besar (1000)
+        } else if (qAbs(value) >= 100.0f) {
+            text = QString::number(value, 'f', 0); // No decimal untuk nilai 100
+        } else if (qAbs(value) >= 10.0f) {
+            text = QString::number(value, 'f', 1); // 1 decimal untuk nilai 10-99.9
+        } else if (qAbs(value) >= 1.0f) {
+            text = QString::number(value, 'f', 1); // 1 decimal untuk nilai 1-9.9  
+        } else {
+            text = QString::number(value, 'f', 2); // 2 decimal untuk nilai <1
+        }
+        
         QSGSimpleTextureNode *textNode = createTextNode(text, data.yTickPositions[i], m_tickLabelColor);
         if (textNode) {
             labelsNode->appendChildNode(textNode);
@@ -399,11 +573,17 @@ QSGNode* GraphRenderer::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
         rootNode->removeAllChildNodes();
     }
     
-    if (m_nodes.isEmpty()) {
+    //  VALIDATION: Check size dan data availability
+    if (m_nodes.isEmpty() || width() <= 0 || height() <= 0) {
         return rootNode;
     }
     
     GraphData data = calculateGraphData();
+    
+    //  VALIDATION: Ensure data calculation successful
+    if (data.points.isEmpty()) {
+        return rootNode;
+    }
     
     // Add grid node
     if (QSGGeometryNode *gridNode = createGridNode(data)) {
@@ -431,4 +611,98 @@ QSGNode* GraphRenderer::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     }
     
     return rootNode;
+}
+
+// 🔧 ZOOM: Mouse wheel event for zooming
+void GraphRenderer::wheelEvent(QWheelEvent *event)
+{
+    const float zoomSpeed = 0.1f;
+    const QPointF mousePos = event->position();
+    
+    // Calculate zoom factor change
+    float zoomDelta = event->angleDelta().y() > 0 ? zoomSpeed : -zoomSpeed;
+    float newZoomFactor = m_zoomFactor + zoomDelta;
+    newZoomFactor = qBound(0.1f, newZoomFactor, 10.0f);
+    
+    if (newZoomFactor != m_zoomFactor) {
+        // Calculate zoom center in data coordinates
+        QPointF zoomCenter = screenToData(mousePos);
+        
+        // Update zoom factor
+        float oldZoom = m_zoomFactor;
+        setZoomFactor(newZoomFactor);
+        
+        // Adjust pan offset to keep zoom center fixed
+        float zoomRatio = m_zoomFactor / oldZoom;
+        QPointF newZoomCenter = screenToData(mousePos);
+        QPointF panDelta = zoomCenter - newZoomCenter;
+        setPanOffset(m_panOffset + panDelta);
+    }
+    
+    event->accept();
+}
+
+// 🔧 ZOOM: Mouse press event for panning
+void GraphRenderer::mousePressEvent(QMouseEvent *event)
+{
+    if (event->button() == Qt::LeftButton) {
+        m_isPanning = true;
+        m_lastPanPoint = event->position();
+        event->accept();
+    } else {
+        QQuickItem::mousePressEvent(event);
+    }
+}
+
+// 🔧 ZOOM: Mouse move event for panning
+void GraphRenderer::mouseMoveEvent(QMouseEvent *event)
+{
+    if (m_isPanning && (event->buttons() & Qt::LeftButton)) {
+        QPointF currentPos = event->position();
+        QPointF delta = currentPos - m_lastPanPoint;
+        
+        // Convert screen delta to data coordinates delta
+        QPointF dataDelta = screenDeltaToDataDelta(delta);
+        
+        // Update pan offset (negative because we're moving the view, not the data)
+        setPanOffset(m_panOffset - dataDelta);
+        
+        m_lastPanPoint = currentPos;
+        event->accept();
+    } else {
+        QQuickItem::mouseMoveEvent(event);
+    }
+}
+
+// 🔧 ZOOM: Mouse release event for panning
+void GraphRenderer::mouseReleaseEvent(QMouseEvent *event)
+{
+    if (event->button() == Qt::LeftButton) {
+        m_isPanning = false;
+        event->accept();
+    } else {
+        QQuickItem::mouseReleaseEvent(event);
+    }
+}
+
+// 🔧 ZOOM: Convert screen coordinates to data coordinates
+QPointF GraphRenderer::screenToData(const QPointF &screenPos) const
+{
+    GraphData data = calculateGraphData();
+    
+    float dataX = data.bounds.left() + (screenPos.x() - data.offsetX) / data.scaleX;
+    float dataY = data.bounds.bottom() + (data.offsetY - screenPos.y()) / data.scaleY;
+    
+    return QPointF(dataX, dataY);
+}
+
+// 🔧 ZOOM: Convert screen delta to data delta
+QPointF GraphRenderer::screenDeltaToDataDelta(const QPointF &screenDelta) const
+{
+    GraphData data = calculateGraphData();
+    
+    float dataDeltaX = screenDelta.x() / data.scaleX;
+    float dataDeltaY = -screenDelta.y() / data.scaleY;  // Negative because screen Y increases downward
+    
+    return QPointF(dataDeltaX, dataDeltaY);
 }
