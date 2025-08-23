@@ -13,6 +13,7 @@ ApplicationWindow {
 
     property string errorMessage: ""
     property var graphNodes: []
+    property var graphEdges: []
 
     SplitView {
         anchors.fill: parent
@@ -94,6 +95,7 @@ ApplicationWindow {
                             inputArea.text = ""
                             window.errorMessage = ""
                             window.graphNodes = []
+                            window.graphEdges = []
                         }
 
                         background: Rectangle {
@@ -152,7 +154,7 @@ ApplicationWindow {
                 // Node count info
                 Label {
                     text: window.graphNodes.length > 0 ? 
-                          `Nodes: ${window.graphNodes.length}` : ""
+                          `Nodes: ${window.graphNodes.length}, Edges: ${window.graphEdges.length}` : ""
                     font.pixelSize: 11
                     color: "#666"
                     Layout.fillWidth: true
@@ -193,6 +195,7 @@ ApplicationWindow {
                         anchors.fill: parent
                         anchors.margins: 8
                         nodes: window.graphNodes
+                        edges: window.graphEdges || []
                         gridColor: "#f0f0f0"
                         axisColor: "#333333"
                         lineColor: "#2196f3"
@@ -200,10 +203,21 @@ ApplicationWindow {
                         tickLabelColor: "#666666"
                         tickLabelSize: 10
                         yAxisBase: 0  // 🔧 FIXED: Use 0 untuk proper centering dan display
+                        nodeRadius: 6
                         
                         // 🔧 ZOOM: Default zoom properties
                         zoomFactor: 1.0
                         panOffset: Qt.point(0, 0)
+                        
+                        // Handle node click events
+                        onNodeClicked: function(x, y, nodeIndex) {
+                            nodeInfoPopup.show(x, y, nodeIndex)
+                        }
+                        
+                        // Handle edge click events
+                        onEdgeClicked: function(x1, y1, x2, y2, edgeIndex) {
+                            edgeInfoPopup.show(x1, y1, x2, y2, edgeIndex)
+                        }
                         
                         // 🔧 FORCE INITIAL RENDERING: Ensure proper initialization
                         Component.onCompleted: {
@@ -282,6 +296,176 @@ ApplicationWindow {
                                 font.pixelSize: 9
                                 color: "#666"
                                 anchors.horizontalCenter: parent.horizontalCenter
+                            }
+                        }
+                    }
+
+                    // Node Info Popup
+                    Rectangle {
+                        id: nodeInfoPopup
+                        width: 180
+                        height: 80
+                        color: "#2c3e50"
+                        border.color: "#34495e"
+                        border.width: 2
+                        radius: 8
+                        visible: false
+                        z: 1000
+                        
+                        property real nodeX: 0
+                        property real nodeY: 0
+                        property int nodeIndex: -1
+                        
+                        function show(x, y, index) {
+                            nodeX = x
+                            nodeY = y
+                            nodeIndex = index
+                            visible = true
+                            hideTimer.restart()
+                        }
+                        
+                        // Auto-hide timer
+                        Timer {
+                            id: hideTimer
+                            interval: 3000
+                            onTriggered: nodeInfoPopup.visible = false
+                        }
+                        
+                        Column {
+                            anchors.centerIn: parent
+                            spacing: 4
+                            
+                            Text {
+                                text: "Node " + (nodeInfoPopup.nodeIndex + 1)
+                                color: "#ecf0f1"
+                                font.bold: true
+                                font.pixelSize: 12
+                                anchors.horizontalCenter: parent.horizontalCenter
+                            }
+                            
+                            Text {
+                                text: "X: " + nodeInfoPopup.nodeX.toFixed(2)
+                                color: "#bdc3c7"
+                                font.pixelSize: 11
+                                anchors.horizontalCenter: parent.horizontalCenter
+                            }
+                            
+                            Text {
+                                text: "Y: " + nodeInfoPopup.nodeY.toFixed(2)
+                                color: "#bdc3c7"
+                                font.pixelSize: 11
+                                anchors.horizontalCenter: parent.horizontalCenter
+                            }
+                        }
+                        
+                        // Close button
+                        Rectangle {
+                            anchors.top: parent.top
+                            anchors.right: parent.right
+                            anchors.margins: 4
+                            width: 16
+                            height: 16
+                            color: "#e74c3c"
+                            radius: 8
+                            
+                            Text {
+                                anchors.centerIn: parent
+                                text: "×"
+                                color: "white"
+                                font.bold: true
+                                font.pixelSize: 10
+                            }
+                            
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: nodeInfoPopup.visible = false
+                            }
+                        }
+                    }
+                    
+                    // Edge Info Popup
+                    Rectangle {
+                        id: edgeInfoPopup
+                        width: 200
+                        height: 100
+                        color: "#8e44ad"
+                        border.color: "#9b59b6"
+                        border.width: 2
+                        radius: 8
+                        visible: false
+                        z: 1000
+                        
+                        property real startX: 0
+                        property real startY: 0
+                        property real endX: 0
+                        property real endY: 0
+                        property int edgeIndex: -1
+                        
+                        function show(x1, y1, x2, y2, index) {
+                            startX = x1
+                            startY = y1
+                            endX = x2
+                            endY = y2
+                            edgeIndex = index
+                            visible = true
+                            edgeHideTimer.restart()
+                        }
+                        
+                        // Auto-hide timer
+                        Timer {
+                            id: edgeHideTimer
+                            interval: 3000
+                            onTriggered: edgeInfoPopup.visible = false
+                        }
+                        
+                        Column {
+                            anchors.centerIn: parent
+                            spacing: 4
+                            
+                            Text {
+                                text: "Edge " + (edgeInfoPopup.edgeIndex + 1)
+                                color: "#ecf0f1"
+                                font.bold: true
+                                font.pixelSize: 12
+                                anchors.horizontalCenter: parent.horizontalCenter
+                            }
+                            
+                            Text {
+                                text: "Start: (" + edgeInfoPopup.startX.toFixed(2) + ", " + edgeInfoPopup.startY.toFixed(2) + ")"
+                                color: "#bdc3c7"
+                                font.pixelSize: 10
+                                anchors.horizontalCenter: parent.horizontalCenter
+                            }
+                            
+                            Text {
+                                text: "End: (" + edgeInfoPopup.endX.toFixed(2) + ", " + edgeInfoPopup.endY.toFixed(2) + ")"
+                                color: "#bdc3c7"
+                                font.pixelSize: 10
+                                anchors.horizontalCenter: parent.horizontalCenter
+                            }
+                        }
+                        
+                        // Close button
+                        Rectangle {
+                            anchors.top: parent.top
+                            anchors.right: parent.right
+                            anchors.margins: 4
+                            width: 16
+                            height: 16
+                            color: "#e74c3c"
+                            radius: 8
+                            
+                            Text {
+                                anchors.centerIn: parent
+                                text: "×"
+                                color: "white"
+                                font.bold: true
+                                font.pixelSize: 10
+                            }
+                            
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: edgeInfoPopup.visible = false
                             }
                         }
                     }
@@ -365,6 +549,7 @@ ApplicationWindow {
     function parseAndDrawNodes() {
         window.errorMessage = ""
         let nodes = []
+        let edges = []
         
         try {
             let lines = inputArea.text.split('\n')
@@ -392,7 +577,26 @@ ApplicationWindow {
                 throw new Error("No valid nodes found")
             }
             
+            // Create some example edges connecting consecutive nodes and some random connections
+            if (nodes.length > 1) {
+                // Connect consecutive nodes
+                for (let i = 0; i < nodes.length - 1; i++) {
+                    edges.push({ from: i, to: i + 1 })
+                }
+                
+                // Add some additional connections for demonstration
+                if (nodes.length >= 4) {
+                    edges.push({ from: 0, to: Math.floor(nodes.length / 2) })
+                    edges.push({ from: Math.floor(nodes.length / 3), to: nodes.length - 1 })
+                }
+                
+                if (nodes.length >= 6) {
+                    edges.push({ from: 1, to: nodes.length - 2 })
+                }
+            }
+            
             window.graphNodes = nodes
+            window.graphEdges = edges
             
         } catch (error) {
             window.errorMessage = error.message
@@ -424,6 +628,9 @@ ApplicationWindow {
             // Show success message temporarily
             window.errorMessage = ""
             console.log(`Successfully generated ${count} nodes`)
+            
+            // Automatically parse and draw the generated nodes
+            parseAndDrawNodes()
             
         } catch (error) {
             window.errorMessage = "Error generating nodes: " + error.message

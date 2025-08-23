@@ -14,6 +14,7 @@ class GraphRenderer : public QQuickItem
 {
     Q_OBJECT
     Q_PROPERTY(QVariantList nodes READ nodes WRITE setNodes NOTIFY nodesChanged)
+    Q_PROPERTY(QVariantList edges READ edges WRITE setEdges NOTIFY edgesChanged)
     Q_PROPERTY(QColor gridColor READ gridColor WRITE setGridColor NOTIFY gridColorChanged)
     Q_PROPERTY(QColor axisColor READ axisColor WRITE setAxisColor NOTIFY axisColorChanged)
     Q_PROPERTY(QColor lineColor READ lineColor WRITE setLineColor NOTIFY lineColorChanged)
@@ -23,12 +24,16 @@ class GraphRenderer : public QQuickItem
     Q_PROPERTY(float yAxisBase READ yAxisBase WRITE setYAxisBase NOTIFY yAxisBaseChanged)
     Q_PROPERTY(float zoomFactor READ zoomFactor WRITE setZoomFactor NOTIFY zoomFactorChanged)
     Q_PROPERTY(QPointF panOffset READ panOffset WRITE setPanOffset NOTIFY panOffsetChanged)
+    Q_PROPERTY(float nodeRadius READ nodeRadius WRITE setNodeRadius NOTIFY nodeRadiusChanged)
     
 public:
     explicit GraphRenderer(QQuickItem *parent = nullptr);
     
     QVariantList nodes() const { return m_nodes; }
     void setNodes(const QVariantList &nodes);
+    
+    QVariantList edges() const { return m_edges; }
+    void setEdges(const QVariantList &edges);
     
     QColor gridColor() const { return m_gridColor; }
     void setGridColor(const QColor &color);
@@ -56,6 +61,9 @@ public:
     
     QPointF panOffset() const { return m_panOffset; }
     void setPanOffset(const QPointF &offset);
+    
+    float nodeRadius() const { return m_nodeRadius; }
+    void setNodeRadius(float radius);
 
 protected:
     QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) override;
@@ -66,6 +74,7 @@ protected:
 
 signals:
     void nodesChanged();
+    void edgesChanged();
     void gridColorChanged();
     void axisColorChanged();
     void lineColorChanged();
@@ -75,10 +84,16 @@ signals:
     void yAxisBaseChanged();
     void zoomFactorChanged();
     void panOffsetChanged();
+    void nodeRadiusChanged();
+    
+    // Signals untuk click events
+    void nodeClicked(float x, float y, int nodeIndex);
+    void edgeClicked(float x1, float y1, float x2, float y2, int edgeIndex);
 
 private:
     struct GraphData {
         QList<QPointF> points;
+        QList<QPair<int, int>> edgeIndices; // Pair of node indices for edges
         QRectF bounds;
         float scaleX, scaleY;
         float offsetX, offsetY;
@@ -99,6 +114,7 @@ private:
     QSGGeometryNode* createGridNode(const GraphData &data) const;
     QSGGeometryNode* createAxisNode(const GraphData &data) const;
     QSGGeometryNode* createGraphLineNode(const GraphData &data) const;
+    QSGGeometryNode* createEdgesNode(const GraphData &data) const;
     QSGGeometryNode* createNodesNode(const GraphData &data) const;
     QSGNode* createTickLabelsNode(const GraphData &data) const;
     QSGSimpleTextureNode* createTextNode(const QString &text, const QPointF &position, const QColor &color) const;
@@ -107,7 +123,15 @@ private:
     QPointF screenToData(const QPointF &screenPos) const;
     QPointF screenDeltaToDataDelta(const QPointF &screenDelta) const;
     
+    // Click detection methods
+    bool isPointInNode(const QPointF &clickPos, const QPointF &nodePos, const GraphData &data) const;
+    bool isPointOnEdge(const QPointF &clickPos, const QPointF &startPos, const QPointF &endPos, const GraphData &data) const;
+    float pointToLineDistance(const QPointF &point, const QPointF &lineStart, const QPointF &lineEnd) const;
+    int findClickedNode(const QPointF &clickPos, const GraphData &data) const;
+    int findClickedEdge(const QPointF &clickPos, const GraphData &data) const;
+    
     QVariantList m_nodes;
+    QVariantList m_edges;
     QColor m_gridColor;
     QColor m_axisColor;
     QColor m_lineColor;
@@ -115,6 +139,7 @@ private:
     QColor m_tickLabelColor;
     int m_tickLabelSize;
     float m_yAxisBase;
+    float m_nodeRadius;
     
     // 🔧 ZOOM: Zoom and pan state
     float m_zoomFactor;

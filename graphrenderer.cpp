@@ -18,6 +18,7 @@ GraphRenderer::GraphRenderer(QQuickItem *parent)
     , m_tickLabelColor("#666666")
     , m_tickLabelSize(10)
     , m_yAxisBase(0.0f)  //  DEFAULT: Y-axis base default to 0
+    , m_nodeRadius(6.0f) // Default node radius
     , m_zoomFactor(1.0f)  // 🔧 ZOOM: Default zoom factor
     , m_panOffset(0, 0)   // 🔧 ZOOM: Default pan offset
     , m_isPanning(false)  // 🔧 ZOOM: Panning state
@@ -54,6 +55,16 @@ void GraphRenderer::setNodes(const QVariantList &nodes)
         m_nodes = nodes;
         m_geometryChanged = true;
         emit nodesChanged();
+        update();
+    }
+}
+
+void GraphRenderer::setEdges(const QVariantList &edges)
+{
+    if (m_edges != edges) {
+        m_edges = edges;
+        m_geometryChanged = true;
+        emit edgesChanged();
         update();
     }
 }
@@ -122,6 +133,15 @@ void GraphRenderer::setYAxisBase(float base)
     }
 }
 
+void GraphRenderer::setNodeRadius(float radius)
+{
+    if (qAbs(m_nodeRadius - radius) > 0.001f) {
+        m_nodeRadius = qBound(1.0f, radius, 20.0f); // Clamp between 1 and 20 pixels
+        emit nodeRadiusChanged();
+        update();
+    }
+}
+
 // 🔧 ZOOM: Zoom factor setter
 void GraphRenderer::setZoomFactor(float factor)
 {
@@ -156,6 +176,21 @@ GraphRenderer::GraphData GraphRenderer::calculateGraphData() const
             float x = nodeMap["x"].toFloat();
             float y = nodeMap["y"].toFloat();
             data.points.append(QPointF(x, y));
+        }
+    }
+    
+    // Process edges data
+    for (const QVariant &edgeVar : m_edges) {
+        QVariantMap edgeMap = edgeVar.toMap();
+        if (edgeMap.contains("from") && edgeMap.contains("to")) {
+            int fromIndex = edgeMap["from"].toInt();
+            int toIndex = edgeMap["to"].toInt();
+            
+            // Validate indices
+            if (fromIndex >= 0 && fromIndex < data.points.size() && 
+                toIndex >= 0 && toIndex < data.points.size()) {
+                data.edgeIndices.append(qMakePair(fromIndex, toIndex));
+            }
         }
     }
     
@@ -392,23 +427,38 @@ QSGGeometryNode* GraphRenderer::createAxisNode(const GraphData &data) const
     return node;
 }
 
-QSGGeometryNode* GraphRenderer::createGraphLineNode(const GraphData &data) const
+QSGGeometryNode* GraphRenderer::createEdgesNode(const GraphData &data) const
 {
-    if (data.points.size() < 2) return nullptr;
+    if (data.edgeIndices.isEmpty() || data.points.isEmpty()) return nullptr;
     
-    QSGGeometry *geometry = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 
-                                           data.points.size());
-    geometry->setLineWidth(3);
-    geometry->setDrawingMode(QSGGeometry::DrawLineStrip);
+    // Each edge is a line with 2 vertices
+    int totalVertices = data.edgeIndices.size() * 2;
+    
+    QSGGeometry *geometry = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), totalVertices);
+    geometry->setLineWidth(2);
+    geometry->setDrawingMode(QSGGeometry::DrawLines);
     
     QSGGeometry::Point2D *vertices = geometry->vertexDataAsPoint2D();
+    int vertexIndex = 0;
     
-    for (int i = 0; i < data.points.size(); ++i) {
-        const QPointF &point = data.points[i];
-        float screenX = data.offsetX + (point.x() - data.bounds.left()) * data.scaleX;
-        //  FIXED: Y coordinates conversion dari mathematical ke screen coordinates
-        float screenY = data.offsetY - ((point.y() - data.bounds.bottom()) * data.scaleY);
-        vertices[i].set(screenX, screenY);
+    for (const QPair<int, int> &edge : data.edgeIndices) {
+        int fromIndex = edge.first;
+        int toIndex = edge.second;
+        
+        // Get points for this edge
+        const QPointF &fromPoint = data.points[fromIndex];
+        const QPointF &toPoint = data.points[toIndex];
+        
+        // Convert to screen coordinates
+        float fromScreenX = data.offsetX + (fromPoint.x() - data.bounds.left()) * data.scaleX;
+        float fromScreenY = data.offsetY - ((fromPoint.y() - data.bounds.bottom()) * data.scaleY);
+        
+        float toScreenX = data.offsetX + (toPoint.x() - data.bounds.left()) * data.scaleX;
+        float toScreenY = data.offsetY - ((toPoint.y() - data.bounds.bottom()) * data.scaleY);
+        
+        // Add line vertices
+        vertices[vertexIndex++].set(fromScreenX, fromScreenY);
+        vertices[vertexIndex++].set(toScreenX, toScreenY);
     }
     
     QSGFlatColorMaterial *material = new QSGFlatColorMaterial;
@@ -439,8 +489,6 @@ QSGGeometryNode* GraphRenderer::createNodesNode(const GraphData &data) const
     QSGGeometry::Point2D *vertices = geometry->vertexDataAsPoint2D();
     int vertexIndex = 0;
     
-    float nodeRadius = 6.0f;
-    
     for (const QPointF &point : data.points) {
         float centerX = data.offsetX + (point.x() - data.bounds.left()) * data.scaleX;
         //  FIXED: Y coordinates conversion dari mathematical ke screen coordinates
@@ -453,10 +501,10 @@ QSGGeometryNode* GraphRenderer::createNodesNode(const GraphData &data) const
             
             // Triangle: center, point1, point2
             vertices[vertexIndex++].set(centerX, centerY);
-            vertices[vertexIndex++].set(centerX + nodeRadius * cos(angle1), 
-                                       centerY + nodeRadius * sin(angle1));
-            vertices[vertexIndex++].set(centerX + nodeRadius * cos(angle2), 
-                                       centerY + nodeRadius * sin(angle2));
+            vertices[vertexIndex++].set(centerX + m_nodeRadius * cos(angle1), 
+                                       centerY + m_nodeRadius * sin(angle1));
+            vertices[vertexIndex++].set(centerX + m_nodeRadius * cos(angle2), 
+                                       centerY + m_nodeRadius * sin(angle2));
         }
     }
     
@@ -600,9 +648,9 @@ QSGNode* GraphRenderer::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
         rootNode->appendChildNode(tickLabelsNode);
     }
     
-    // Add graph line node
-    if (QSGGeometryNode *lineNode = createGraphLineNode(data)) {
-        rootNode->appendChildNode(lineNode);
+    // Add edges (render before nodes so nodes appear on top)
+    if (QSGGeometryNode *edgesNode = createEdgesNode(data)) {
+        rootNode->appendChildNode(edgesNode);
     }
     
     // Add nodes
@@ -642,10 +690,43 @@ void GraphRenderer::wheelEvent(QWheelEvent *event)
     event->accept();
 }
 
-// 🔧 ZOOM: Mouse press event for panning
+// 🔧 ZOOM: Mouse press event for panning and click detection
 void GraphRenderer::mousePressEvent(QMouseEvent *event)
 {
     if (event->button() == Qt::LeftButton) {
+        QPointF clickPos = event->position();
+        
+        // Calculate graph data for click detection
+        GraphData data = calculateGraphData();
+        
+        // First check for node clicks (nodes have higher priority than edges)
+        int clickedNodeIndex = findClickedNode(clickPos, data);
+        if (clickedNodeIndex >= 0 && clickedNodeIndex < data.points.size()) {
+            // Node was clicked - emit signal with node coordinates
+            const QPointF &nodePos = data.points[clickedNodeIndex];
+            emit nodeClicked(nodePos.x(), nodePos.y(), clickedNodeIndex);
+            event->accept();
+            return;
+        }
+        
+        // If no node was clicked, check for edge clicks
+        int clickedEdgeIndex = findClickedEdge(clickPos, data);
+        if (clickedEdgeIndex >= 0 && clickedEdgeIndex < data.edgeIndices.size()) {
+            // Edge was clicked - emit signal with start and end coordinates
+            const QPair<int, int> &edge = data.edgeIndices[clickedEdgeIndex];
+            int fromIndex = edge.first;
+            int toIndex = edge.second;
+            
+            if (fromIndex < data.points.size() && toIndex < data.points.size()) {
+                const QPointF &startPos = data.points[fromIndex];
+                const QPointF &endPos = data.points[toIndex];
+                emit edgeClicked(startPos.x(), startPos.y(), endPos.x(), endPos.y(), clickedEdgeIndex);
+                event->accept();
+                return;
+            }
+        }
+        
+        // If neither node nor edge was clicked, start panning
         m_isPanning = true;
         m_lastPanPoint = event->position();
         event->accept();
@@ -705,4 +786,107 @@ QPointF GraphRenderer::screenDeltaToDataDelta(const QPointF &screenDelta) const
     float dataDeltaY = -screenDelta.y() / data.scaleY;  // Negative because screen Y increases downward
     
     return QPointF(dataDeltaX, dataDeltaY);
+}
+
+// Click detection methods
+bool GraphRenderer::isPointInNode(const QPointF &clickPos, const QPointF &nodePos, const GraphData &data) const
+{
+    // Convert node position to screen coordinates
+    float nodeScreenX = data.offsetX + (nodePos.x() - data.bounds.left()) * data.scaleX;
+    float nodeScreenY = data.offsetY - ((nodePos.y() - data.bounds.bottom()) * data.scaleY);
+    
+    // Calculate distance from click to node center
+    float dx = clickPos.x() - nodeScreenX;
+    float dy = clickPos.y() - nodeScreenY;
+    float distance = sqrt(dx * dx + dy * dy);
+    
+    // Check if click is within node radius
+    return distance <= m_nodeRadius;
+}
+
+bool GraphRenderer::isPointOnEdge(const QPointF &clickPos, const QPointF &startPos, const QPointF &endPos, const GraphData &data) const
+{
+    // Convert edge positions to screen coordinates
+    float startScreenX = data.offsetX + (startPos.x() - data.bounds.left()) * data.scaleX;
+    float startScreenY = data.offsetY - ((startPos.y() - data.bounds.bottom()) * data.scaleY);
+    
+    float endScreenX = data.offsetX + (endPos.x() - data.bounds.left()) * data.scaleX;
+    float endScreenY = data.offsetY - ((endPos.y() - data.bounds.bottom()) * data.scaleY);
+    
+    QPointF startScreen(startScreenX, startScreenY);
+    QPointF endScreen(endScreenX, endScreenY);
+    
+    // Calculate distance from point to line
+    float distance = pointToLineDistance(clickPos, startScreen, endScreen);
+    
+    // Consider edge clicked if within 5 pixels of the line
+    const float edgeClickTolerance = 5.0f;
+    return distance <= edgeClickTolerance;
+}
+
+float GraphRenderer::pointToLineDistance(const QPointF &point, const QPointF &lineStart, const QPointF &lineEnd) const
+{
+    // Calculate distance from point to line segment
+    float A = point.x() - lineStart.x();
+    float B = point.y() - lineStart.y();
+    float C = lineEnd.x() - lineStart.x();
+    float D = lineEnd.y() - lineStart.y();
+
+    float dot = A * C + B * D;
+    float lenSq = C * C + D * D;
+    
+    if (lenSq == 0) {
+        // Line start and end are the same point
+        float dx = point.x() - lineStart.x();
+        float dy = point.y() - lineStart.y();
+        return sqrt(dx * dx + dy * dy);
+    }
+    
+    float param = dot / lenSq;
+
+    float xx, yy;
+
+    if (param < 0) {
+        xx = lineStart.x();
+        yy = lineStart.y();
+    } else if (param > 1) {
+        xx = lineEnd.x();
+        yy = lineEnd.y();
+    } else {
+        xx = lineStart.x() + param * C;
+        yy = lineStart.y() + param * D;
+    }
+
+    float dx = point.x() - xx;
+    float dy = point.y() - yy;
+    return sqrt(dx * dx + dy * dy);
+}
+
+int GraphRenderer::findClickedNode(const QPointF &clickPos, const GraphData &data) const
+{
+    for (int i = 0; i < data.points.size(); ++i) {
+        if (isPointInNode(clickPos, data.points[i], data)) {
+            return i;
+        }
+    }
+    return -1; // No node clicked
+}
+
+int GraphRenderer::findClickedEdge(const QPointF &clickPos, const GraphData &data) const
+{
+    for (int i = 0; i < data.edgeIndices.size(); ++i) {
+        const QPair<int, int> &edge = data.edgeIndices[i];
+        int fromIndex = edge.first;
+        int toIndex = edge.second;
+        
+        if (fromIndex < data.points.size() && toIndex < data.points.size()) {
+            const QPointF &startPos = data.points[fromIndex];
+            const QPointF &endPos = data.points[toIndex];
+            
+            if (isPointOnEdge(clickPos, startPos, endPos, data)) {
+                return i;
+            }
+        }
+    }
+    return -1; // No edge clicked
 }
