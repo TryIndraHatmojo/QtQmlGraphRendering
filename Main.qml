@@ -56,7 +56,7 @@ ApplicationWindow {
                     TextArea {
                         id: inputArea
                         placeholderText: "Example:\n0,0\n10,20\n20,40\n30,60"
-                        text: "0,0\n10,20\n20,40\n30,60\n40,80"
+                        text: "0,0\n20,0\n20,20\n0,20\n10,10\n10,30\n30,10\n30,30"
                         wrapMode: TextArea.Wrap
                         selectByMouse: true
                         font.family: "Courier New"

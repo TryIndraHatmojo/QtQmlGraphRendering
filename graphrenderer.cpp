@@ -595,6 +595,12 @@ QSGNode* GraphRenderer::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
         rootNode->appendChildNode(nodesNode);
     }
     
+    // Find and render intersection points
+    QList<IntersectionPoint> intersections = findAllIntersections(data);
+    if (QSGGeometryNode *intersectionNode = createIntersectionPointsNode(intersections, data)) {
+        rootNode->appendChildNode(intersectionNode);
+    }
+    
     return rootNode;
 }
 
@@ -719,4 +725,140 @@ int GraphRenderer::findClickedEdge(const QPointF &clickPos, const GraphData &dat
         }
     }
     return -1;
+}
+
+// Line intersection implementation
+bool GraphRenderer::findLineIntersection(const QPointF &p1, const QPointF &p2, const QPointF &p3, const QPointF &p4, QPointF &intersection) const
+{
+    // Line intersection algorithm using parametric equations
+    // Line 1: P = p1 + t * (p2 - p1)
+    // Line 2: P = p3 + s * (p4 - p3)
+    
+    double x1 = p1.x(), y1 = p1.y();
+    double x2 = p2.x(), y2 = p2.y();
+    double x3 = p3.x(), y3 = p3.y();
+    double x4 = p4.x(), y4 = p4.y();
+    
+    double denom = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
+    
+    // Lines are parallel if denominator is zero
+    if (std::abs(denom) < 1e-10) {
+        return false;
+    }
+    
+    double t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / denom;
+    double s = -((x1 - x2) * (y1 - y3) - (y1 - y2) * (x1 - x3)) / denom;
+    
+    // Check if intersection point lies within both line segments
+    if (t >= 0.0 && t <= 1.0 && s >= 0.0 && s <= 1.0) {
+        intersection.setX(x1 + t * (x2 - x1));
+        intersection.setY(y1 + t * (y2 - y1));
+        return true;
+    }
+    
+    return false;
+}
+
+QList<GraphRenderer::IntersectionPoint> GraphRenderer::findAllIntersections(const GraphData &data) const
+{
+    QList<IntersectionPoint> intersections;
+    
+    // Check all pairs of edges for intersections
+    for (int i = 0; i < data.edges.size(); ++i) {
+        for (int j = i + 1; j < data.edges.size(); ++j) {
+            const Edge &edge1 = data.edges[i];
+            const Edge &edge2 = data.edges[j];
+            
+            // Skip if edges share a common endpoint (node)
+            if (edge1.startNodeIndex == edge2.startNodeIndex || 
+                edge1.startNodeIndex == edge2.endNodeIndex ||
+                edge1.endNodeIndex == edge2.startNodeIndex ||
+                edge1.endNodeIndex == edge2.endNodeIndex) {
+                continue;
+            }
+            
+            QPointF intersectionPoint;
+            if (findLineIntersection(edge1.startPoint, edge1.endPoint, 
+                                   edge2.startPoint, edge2.endPoint, 
+                                   intersectionPoint)) {
+                
+                IntersectionPoint intersection;
+                intersection.point = intersectionPoint;
+                intersection.edge1Index = i;
+                intersection.edge2Index = j;
+                intersection.edge1 = edge1;
+                intersection.edge2 = edge2;
+                
+                intersections.append(intersection);
+                
+                // Log intersection to console
+                qDebug() << QString("Intersection at (%1, %2) between Edge(%3,%4 -> %5,%6) and Edge(%7,%8 -> %9,%10)")
+                    .arg(intersectionPoint.x(), 0, 'f', 2)
+                    .arg(intersectionPoint.y(), 0, 'f', 2)
+                    .arg(edge1.startPoint.x(), 0, 'f', 2)
+                    .arg(edge1.startPoint.y(), 0, 'f', 2)
+                    .arg(edge1.endPoint.x(), 0, 'f', 2)
+                    .arg(edge1.endPoint.y(), 0, 'f', 2)
+                    .arg(edge2.startPoint.x(), 0, 'f', 2)
+                    .arg(edge2.startPoint.y(), 0, 'f', 2)
+                    .arg(edge2.endPoint.x(), 0, 'f', 2)
+                    .arg(edge2.endPoint.y(), 0, 'f', 2);
+            }
+        }
+    }
+    
+    return intersections;
+}
+
+QSGGeometryNode* GraphRenderer::createIntersectionPointsNode(const QList<IntersectionPoint> &intersections, const GraphData &data) const
+{
+    if (intersections.isEmpty()) {
+        return nullptr;
+    }
+    
+    // Create circles for each intersection point (approximated with triangles)
+    int trianglesPerCircle = 8; // Smaller circles, fewer triangles needed
+    int verticesPerCircle = trianglesPerCircle * 3;
+    int totalVertices = intersections.size() * verticesPerCircle;
+    
+    QSGGeometry *geometry = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), totalVertices);
+    geometry->setDrawingMode(QSGGeometry::DrawTriangles);
+    
+    QSGGeometry::Point2D *vertices = geometry->vertexDataAsPoint2D();
+    int vertexIndex = 0;
+    
+    // Intersection point radius - smaller than nodes
+    float intersectionRadius = 5.0f * static_cast<float>(m_zoomLevel);
+    intersectionRadius = std::max(2.0f, intersectionRadius); // Minimum 2 pixels
+    
+    for (const IntersectionPoint &intersection : intersections) {
+        // Convert world coordinates to screen coordinates
+        QPointF screenPos = worldToScreen(intersection.point, data);
+        float centerX = screenPos.x();
+        float centerY = screenPos.y();
+        
+        // Create circle using triangles
+        for (int i = 0; i < trianglesPerCircle; ++i) {
+            float angle1 = 2.0f * M_PI * i / trianglesPerCircle;
+            float angle2 = 2.0f * M_PI * (i + 1) / trianglesPerCircle;
+            
+            // Triangle: center, point1, point2
+            vertices[vertexIndex++].set(centerX, centerY);
+            vertices[vertexIndex++].set(centerX + intersectionRadius * std::cos(angle1),
+                                       centerY + intersectionRadius * std::sin(angle1));
+            vertices[vertexIndex++].set(centerX + intersectionRadius * std::cos(angle2),
+                                       centerY + intersectionRadius * std::sin(angle2));
+        }
+    }
+    
+    QSGFlatColorMaterial *material = new QSGFlatColorMaterial;
+    material->setColor(QColor("#e74c3c")); // Red color for intersection points
+    
+    QSGGeometryNode *node = new QSGGeometryNode;
+    node->setGeometry(geometry);
+    node->setFlag(QSGNode::OwnsGeometry);
+    node->setMaterial(material);
+    node->setFlag(QSGNode::OwnsMaterial);
+    
+    return node;
 }

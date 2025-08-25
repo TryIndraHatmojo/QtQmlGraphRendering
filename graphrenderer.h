@@ -106,6 +106,19 @@ private:
     int findClickedNode(const QPointF &clickPos, const GraphData &data) const;
     int findClickedEdge(const QPointF &clickPos, const GraphData &data) const;
     
+    // Line intersection methods
+    struct IntersectionPoint {
+        QPointF point;
+        int edge1Index;
+        int edge2Index;
+        Edge edge1;
+        Edge edge2;
+    };
+    
+    bool findLineIntersection(const QPointF &p1, const QPointF &p2, const QPointF &p3, const QPointF &p4, QPointF &intersection) const;
+    QList<IntersectionPoint> findAllIntersections(const GraphData &data) const;
+    QSGGeometryNode* createIntersectionPointsNode(const QList<IntersectionPoint> &intersections, const GraphData &data) const;
+    
     QVariantList m_nodes;
     QColor m_gridColor;
     QColor m_axisColor;
